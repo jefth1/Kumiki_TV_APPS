@@ -96,6 +96,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     /** Aparte del ciclo de la pantalla, y de uno en uno: lo último que se vio se guarda aunque se cierre la app. */
     private val escritura = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
 
+    val actualizador = Actualizador(app, viewModelScope)
     /** En la tele: entrar con la cuenta que ya está en un celular. */
     val espera = EsperaCelular(app, viewModelScope) { entrar(it.servidor, it.usuario, it.clave) }
     /** En el celular: la búsqueda de teles, mientras está abierta. */

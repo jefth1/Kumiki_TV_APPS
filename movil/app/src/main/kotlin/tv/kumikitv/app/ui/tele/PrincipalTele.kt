@@ -80,6 +80,14 @@ internal fun PrincipalTele(modelo: Modelo) {
                     BotonTele("Entendido", null) { menu.enfocar(); modelo.cerrarAviso() }
                 }
             }
+            val actualizador = modelo.actualizador
+            if (!actualizador.pospuesta) actualizador.nueva?.let {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Text("Hay una versión nueva de kumikiTV (${it.nombre}). ${actualizador.detalle.orEmpty()}", Modifier.weight(1f), Tinta.lila)
+                    BotonTele("Actualizar", Simbolo.Listo, alPulsar = actualizador::actualizar)
+                    BotonTele("Ahora no", null) { menu.enfocar(); actualizador.posponer() }
+                }
+            }
             posiciones.SaveableStateProvider(seccion.name) {
                 when (seccion) {
                     SeccionTele.BUSCAR -> BuscarTele(modelo, menu)
@@ -182,7 +190,8 @@ private fun CuentaTele(modelo: Modelo, menu: FocusRequester) {
     val cuenta = modelo.cuenta
     var confirmar by remember { mutableStateOf(false) }
     val accion = remember { FocusRequester() }
-    LaunchedEffect(Unit) { modelo.actualizarCuenta() }
+    LaunchedEffect(Unit) { modelo.actualizarCuenta(); modelo.actualizador.revisar() }
+    DisposableEffect(Unit) { onDispose { modelo.olvidarRenovacion() } }
     BackHandler(confirmar) { accion.enfocar(); confirmar = false }
     Box(Modifier.fillMaxSize()) {
         Paisaje(Modifier.matchParentSize())
@@ -195,8 +204,13 @@ private fun CuentaTele(modelo: Modelo, menu: FocusRequester) {
                 if (cuenta.conexionesMax != null) Text("Pantallas en uso   ${cuenta.conexionesActivas ?: 0} de ${cuenta.conexionesMax}")
             }
             Text("Versión ${modelo.version}", color = Tinta.suave)
+            modelo.renovacion.texto?.let { Text(it, color = if (modelo.renovacion == Renovacion.FALLO) Tinta.aviso else Tinta.suave) }
             if (modelo.errorCuenta != null) Text("No se pudo actualizar la cuenta.", color = Tinta.aviso)
             HorizontalDivider(color = Tinta.filete)
+            if (!confirmar) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BotonTele("Actualizar catálogo", Simbolo.Reiniciar, Modifier.focusProperties { left = menu }, alPulsar = modelo::actualizarCatalogo)
+                modelo.actualizador.nueva?.let { BotonTele("Instalar versión ${it.nombre}", Simbolo.Listo, alPulsar = modelo.actualizador::actualizar) }
+            }
             if (confirmar) Text("Si cierras sesión, tendrás que volver a escribir tus datos.")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 BotonTele(if (confirmar) "Cancelar" else "Cerrar sesión", if (confirmar) Simbolo.Volver else Simbolo.Cerrar,

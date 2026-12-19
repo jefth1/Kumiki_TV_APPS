@@ -68,6 +68,7 @@ internal fun Principal(modelo: Modelo) {
             }
             if (compacto) Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
             Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                if (!modelo.actualizador.pospuesta) AvisoVersion(modelo.actualizador, Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
                 modelo.aviso?.let { aviso ->
                     Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(aviso, Modifier.weight(1f), Tinta.aviso, style = MaterialTheme.typography.bodyMedium)

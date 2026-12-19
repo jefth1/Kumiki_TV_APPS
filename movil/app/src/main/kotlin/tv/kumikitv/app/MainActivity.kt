@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Transmision.buscar(this, true)
         modelo.reproduccion.reconectar()
+        modelo.actualizador.revisar()
     }
 
     override fun onStop() {

@@ -100,6 +100,8 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
             Button(onClick = { cerrar(); modelo.entrarEnTele() }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = MaterialTheme.shapes.medium) { Text("Entrar en una tele") }
 
+            AlDia(modelo)
+
             Seccion("Aplicación") {
                 val (numero, prueba) = modelo.version.split("-", limit = 2).let { it[0] to (it.size > 1) }
                 Dato("Versión", if (prueba) "$numero (prueba)" else numero.ifEmpty { "—" })
