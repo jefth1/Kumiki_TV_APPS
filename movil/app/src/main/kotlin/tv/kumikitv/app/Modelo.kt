@@ -199,7 +199,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             val guardada = withContext(Dispatchers.IO) { sesion.guardar(credenciales) }
             if (!guardada) {
                 aviso = listOfNotNull(
-                    "Este celular no pudo recordar tu sesión. Tendrás que entrar otra vez al abrir la app.", aviso,
+                    "No se pudo recordar tu sesión en este aparato. Tendrás que entrar otra vez al abrir la app.", aviso,
                 ).joinToString("\n")
             }
         }
@@ -320,6 +320,46 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             elemento.tipo == Tipo.VIVO -> poner(listOf(elemento), 0)
             elemento.episodio -> abrirFicha(serieDe(elemento))
             else -> abrirFicha(elemento)
+        }
+    }
+
+    /** La lista desde la que se abrió el canal: el control recorre esa misma (una categoría, los recientes, todos). */
+    private var zapeo = emptyList<Elemento>()
+    private var cambio: Job? = null
+
+    private val canales get() = (listas[Tipo.VIVO] as? EstadoLista.Lista)?.elementos.orEmpty()
+
+    fun verCanal(canal: Elemento, lista: List<Elemento>) {
+        zapeo = lista
+        poner(listOf(canal))
+    }
+
+    /** Pasa al canal de al lado, dando la vuelta al llegar al final. */
+    fun cambiarCanal(pasos: Int) {
+        val actual = viendo?.takeIf { it.tipo == Tipo.VIVO } ?: return
+        val lista = zapeo.takeIf { it.size > 1 } ?: canales
+        if (lista.isEmpty()) return
+        val aqui = lista.indexOfFirst { it.clave == actual.clave }
+        cambiarA(lista[if (aqui < 0) 0 else Math.floorMod(aqui + pasos, lista.size)])
+    }
+
+    /** Canal marcado con los números del control. Falso si no existe. */
+    fun irACanal(numero: String): Boolean {
+        if (viendo?.tipo != Tipo.VIVO) return false
+        val canal = canales.firstOrNull { it.numero == numero.trimStart('0') } ?: return false
+        zapeo = canales
+        cambiarA(canal)
+        return true
+    }
+
+    private fun cambiarA(canal: Elemento) {
+        if (viendo?.clave == canal.clave) return
+        viendo = canal
+        cambio?.cancel()
+        // El nombre cambia al instante, pero el video espera: al pasar varios canales de corrido no se abren todos.
+        cambio = viewModelScope.launch {
+            delay(350)
+            if (viendo?.clave == canal.clave) poner(listOf(canal))
         }
     }
 

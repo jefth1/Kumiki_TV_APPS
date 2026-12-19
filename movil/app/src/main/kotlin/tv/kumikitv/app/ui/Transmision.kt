@@ -1,6 +1,7 @@
 package tv.kumikitv.app.ui
 
 import android.content.Context
+import tv.kumikitv.app.esTele
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -43,12 +44,12 @@ internal object Transmision {
     var tv by mutableStateOf<String?>(null)
         private set
 
-    fun disponible(contexto: Context): Boolean = disponible ?: try {
+    fun disponible(contexto: Context): Boolean = !esTele(contexto) && (disponible ?: try {
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(contexto) == ConnectionResult.SUCCESS &&
             contexto(contexto) != null
     } catch (_: Exception) {
         false
-    }.also { disponible = it }
+    }.also { disponible = it })
 
     @Suppress("DEPRECATION")
     private fun contexto(contexto: Context): CastContext? = try {

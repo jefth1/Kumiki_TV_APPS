@@ -100,7 +100,7 @@ fun Reproductor(modelo: Modelo, inicial: Elemento) {
                 Icono(elemento.tipo.icono, Modifier.size(32.dp), Tinta.lila)
                 Text(elemento.tituloCompleto, style = MaterialTheme.typography.titleLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
-                Text(explicar(error, elemento, enTv), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+                Text(explicar(error, elemento, if (enTv != null) "la TV" else "este celular"), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     "${error.errorCodeName}\n${r.datos}", color = Tinta.suave, textAlign = TextAlign.Center,
                     fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall,
@@ -214,14 +214,13 @@ internal fun PantallaCompleta() {
     }
 }
 
-private fun explicar(error: PlaybackException, elemento: Elemento, enTv: String?): String {
+internal fun explicar(error: PlaybackException, elemento: Elemento, aparato: String): String {
     val que = when {
         elemento.tipo == Tipo.VIVO -> "Este canal"
         elemento.episodio -> "Este capítulo"
         elemento.tipo == Tipo.SERIE -> "Esta serie"
         else -> "Esta película"
     }
-    val aparato = if (enTv != null) "la TV" else "este celular"
     return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,

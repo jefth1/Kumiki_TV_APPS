@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -23,9 +24,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import tv.kumikitv.app.Modelo
 import tv.kumikitv.app.Pantalla
+import tv.kumikitv.app.esTele
+import tv.kumikitv.app.ui.tele.Capa
+import tv.kumikitv.app.ui.tele.FichaTele
+import tv.kumikitv.app.ui.tele.PrincipalTele
+import tv.kumikitv.app.ui.tele.ReproductorTele
 
 @Composable
 fun App(modelo: Modelo) {
+    val contexto = LocalContext.current
+    val tele = remember { esTele(contexto) }
     var iniciar by rememberSaveable { mutableStateOf(true) }
     val entrada = remember { Animatable(if (iniciar) 0f else 1f) }
     LaunchedEffect(Unit) {
@@ -60,18 +68,24 @@ fun App(modelo: Modelo) {
                     Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)
                     TextButton(onClick = modelo::salir) { Text("Entrar con otra cuenta") }
                 }
-                Pantalla.Catalogo -> Principal(modelo)
+                Pantalla.Catalogo -> if (tele) Capa(modelo.viendo == null && modelo.detalle == null && modelo.trailer == null) { PrincipalTele(modelo) }
+                    else Principal(modelo)
             }
         }
         }
         }
         if (modelo.pantalla == Pantalla.Catalogo) modelo.detalle?.let {
-            Box(Modifier.fillMaxSize().tapado(modelo.viendo != null || modelo.trailer != null)) { PantallaFicha(modelo, it) }
+            Box(Modifier.fillMaxSize().tapado(modelo.viendo != null || modelo.trailer != null)) {
+                if (tele) Capa(modelo.viendo == null && modelo.trailer == null) { key(it.clave) { FichaTele(modelo, it) } }
+                else PantallaFicha(modelo, it)
+            }
         }
         modelo.trailer?.let { PantallaTrailer(modelo, it) }
         modelo.viendo?.let { elemento ->
-            BackHandler(onBack = modelo::cerrarVideo)
-            Reproductor(modelo, elemento)
+            if (tele) ReproductorTele(modelo, elemento) else {
+                BackHandler(onBack = modelo::cerrarVideo)
+                Reproductor(modelo, elemento)
+            }
         }
     }
 }
