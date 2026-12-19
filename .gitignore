@@ -1,0 +1,26 @@
+# Compilados y cachés
+build/
+.gradle/
+.kotlin/
+__pycache__/
+*.py[cod]
+*.apk
+*.aab
+*.tmp
+*.log
+
+# Configuración de cada equipo
+local.properties
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Llaves de firma: nunca se suben
+*.jks
+*.keystore
+keystore.properties
+
+# Trabajo interno
+.claude/
+.impeccable/

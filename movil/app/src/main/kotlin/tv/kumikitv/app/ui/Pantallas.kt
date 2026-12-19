@@ -1,0 +1,157 @@
+package tv.kumikitv.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import tv.kumikitv.app.Modelo
+import tv.kumikitv.app.Pantalla
+
+@Composable
+fun App(modelo: Modelo) {
+    var iniciar by rememberSaveable { mutableStateOf(true) }
+    val entrada = remember { Animatable(if (iniciar) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (iniciar) {
+            entrada.animateTo(1f, tween(1050))
+            iniciar = false
+        }
+    }
+    Surface(Modifier.fillMaxSize(), color = Tinta.fondo) {
+        // Con el video abierto el catálogo queda debajo, quieto: no se anima lo que no se ve.
+        CompositionLocalProvider(LocalAnimar provides (modelo.viendo == null)) {
+        AnimatedContent(
+            targetState = if (iniciar) Pantalla.Cargando else modelo.pantalla,
+            contentKey = { it::class },
+            transitionSpec = {
+                (fadeIn(tween(370, 80)) + slideInVertically(tween(400)) { it / 32 })
+                    .togetherWith(fadeOut(tween(220)))
+            }, label = "Acceso",
+        ) { pantalla ->
+            when (pantalla) {
+                Pantalla.Cargando -> {
+                    Bienvenida(entrada)
+                    if (!iniciar) Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 48.dp),
+                        contentAlignment = Alignment.BottomCenter) {
+                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+                    }
+                }
+                is Pantalla.Entrar -> Entrar(pantalla, modelo::entrar)
+                is Pantalla.SinConexion -> Centro {
+                    Marca()
+                    Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)
+                    TextButton(onClick = modelo::salir) { Text("Entrar con otra cuenta") }
+                }
+                Pantalla.Catalogo -> Catalogo(modelo)
+            }
+        }
+        }
+        modelo.viendo?.let { elemento ->
+            BackHandler(onBack = modelo::cerrarVideo)
+            Reproductor(modelo, elemento)
+        }
+    }
+}
+
+@Composable
+internal fun Centro(contenido: @Composable () -> Unit) = Column(
+    Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    horizontalAlignment = Alignment.CenterHorizontally,
+) { contenido() }
+
+@Composable
+fun Mensaje(texto: String, boton: String, alPulsar: () -> Unit) {
+    Text(texto, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+    Button(onClick = alPulsar) { Text(boton) }
+}
+
+@Composable
+private fun Entrar(estado: Pantalla.Entrar, alEntrar: (String, String, String) -> Unit) {
+    var servidor by rememberSaveable { mutableStateOf("") }
+    var usuario by rememberSaveable { mutableStateOf("") }
+    // Sin rememberSaveable: la contraseña no debe escribirse en el estado guardado del sistema.
+    var clave by remember { mutableStateOf("") }
+    var verClave by remember { mutableStateOf(false) }
+    val sinCifrar = servidor.trim().startsWith("http://", ignoreCase = true)
+    val enviar = { alEntrar(servidor, usuario, clave) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val alto = minOf(maxWidth * .95f, maxHeight * .40f)
+        Column(
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth().height(alto)) {
+                Noche(Modifier.fillMaxSize())
+                Box(Modifier.safeDrawingPadding().padding(start = 24.dp, top = 16.dp)) { Marca() }
+            }
+            Column(
+                Modifier.widthIn(max = 464.dp).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Entra a kumikiTV", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "Escribe los datos que te dieron al activar tu cuenta.",
+                    color = Tinta.suave, style = MaterialTheme.typography.bodyLarge,
+                )
+                OutlinedTextField(
+                    servidor, { servidor = it }, Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    leadingIcon = { Icono(Simbolo.Enlace, Modifier.size(21.dp)) },
+                    label = { Text("Servidor o enlace") }, singleLine = true, enabled = !estado.ocupado,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next,
+                    ),
+                )
+                OutlinedTextField(
+                    usuario, { usuario = it }, Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    leadingIcon = { Icono(Simbolo.Cuenta, Modifier.size(21.dp)) },
+                    label = { Text("Usuario") }, singleLine = true, enabled = !estado.ocupado,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                )
+                OutlinedTextField(
+                    clave, { clave = it }, Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    leadingIcon = { Icono(Simbolo.Clave, Modifier.size(21.dp)) },
+                    label = { Text("Contraseña") }, singleLine = true, enabled = !estado.ocupado,
+                    visualTransformation = if (verClave) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { verClave = !verClave }) { Text(if (verClave) "Ocultar" else "Ver") }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { enviar() }),
+                )
+                if (sinCifrar) {
+                    Text(
+                        "Este servidor no protege la conexión: alguien en tu misma red podría ver tu usuario y contraseña. Evita el Wi-Fi público.",
+                        color = Tinta.aviso, style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                estado.error?.let { Text(it, color = Tinta.error, style = MaterialTheme.typography.bodyLarge) }
+                Button(onClick = enviar, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium, enabled = !estado.ocupado) {
+                    Text(if (estado.ocupado) "Entrando…" else if (sinCifrar) "Entrar de todos modos" else "Entrar")
+                }
+            }
+        }
+    }
+}
