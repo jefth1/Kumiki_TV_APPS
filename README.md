@@ -4,7 +4,7 @@ Las aplicaciones de kumikiTV para ver TV en vivo, películas y series con tu cue
 
 | Dónde se ve | Carpeta | Estado |
 | --- | --- | --- |
-| Celular Android | [`movil/`](movil/) | **1.0.0**, primera versión oficial · [Descargar](https://github.com/jefth1/Kumikli_TV_APPS/releases/latest) |
+| Celular Android | [`movil/`](movil/) | **1.0.1** · [Descargar](https://github.com/jefth1/Kumikli_TV_APPS/releases/latest) |
 | PC | [`pc/`](pc/) | 0.1.0 beta. Probada en Linux; en Windows falta probarla |
 | Smart TV Samsung y LG | [`smart-tv/`](smart-tv/) | Por hacer |
 
