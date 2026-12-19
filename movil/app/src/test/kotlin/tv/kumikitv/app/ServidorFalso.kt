@@ -11,7 +11,7 @@ class ServidorFalso : AutoCloseable {
     val url = "http://127.0.0.1:${socket.localPort}"
     val pedidos = CopyOnWriteArrayList<String>()
 
-    /** Imágenes, si la prueba las necesita; null para responder con [responder]. */
+    /** Imágenes o videos, si la prueba los necesita; null para responder con [responder]. */
     @Volatile var imagen: (String) -> ByteArray? = { null }
     @Volatile var responder: (String) -> Pair<Int, String> = { 200 to "{}" }
 
