@@ -174,7 +174,7 @@ private fun Vigencia(cuenta: Cuenta) {
             )
             Text(
                 when {
-                    cuenta.vence == null -> "El proveedor no indicó cuándo vence."
+                    cuenta.vence == null -> "No hay fecha de vencimiento."
                     vencida -> "Venció el ${fecha(cuenta.vence)}. Escribe a quien te la activó para renovarla."
                     else -> "Hasta el ${fecha(cuenta.vence)}"
                 },

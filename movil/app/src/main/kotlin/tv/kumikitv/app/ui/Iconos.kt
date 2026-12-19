@@ -14,6 +14,12 @@ import androidx.compose.ui.graphics.vector.PathParser
 
 // Trazos de la web sobre la misma cuadrícula de 24 unidades.
 internal enum class Simbolo(trazo: String) {
+    Mas("M5 12h.01M12 12h.01M19 12h.01"),
+    Estrella("M12 1.5l3.3 6.7 7.4 1.1-5.4 5.2 1.3 7.4-6.6-3.5-6.6 3.5 1.3-7.4-5.4-5.2 7.4-1.1Z"),
+    Reiniciar("M3 4v6h6M3 10a9 9 0 1 1 .6 6"),
+    Info("M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M12 11v6M12 7v.2"),
+    Adelante("M9 5l7 7-7 7"),
+    Listo("M4 12l5 5L20 6"),
     Casa("M3 11.5 12 4l9 7.5M5.5 9.5V19q0 1 1 1h11q1 0 1-1V9.5M10 20v-5.5h4V20"),
     Tv("M3 6h18q1 0 1 1v11q0 1-1 1H3q-1 0-1-1V7q0-1 1-1ZM8 2l4 4 4-4M8 22h8"),
     Cine("M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9l-1-4 18-3 1 4ZM7 4l3 4m4-5 3 4"),
@@ -38,8 +44,8 @@ internal enum class Simbolo(trazo: String) {
 internal fun Icono(simbolo: Simbolo, modifier: Modifier, color: Color = LocalContentColor.current) {
     Canvas(modifier) {
         withTransform({ scale(size.width / 24, size.height / 24, androidx.compose.ui.geometry.Offset.Zero) }) {
-            drawPath(simbolo.path, color, style = if (simbolo == Simbolo.Play) Fill else
-                Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(simbolo.path, color, style = if (simbolo == Simbolo.Play || simbolo == Simbolo.Estrella) Fill else
+                Stroke(width = if (simbolo == Simbolo.Mas) 3.5f else 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }

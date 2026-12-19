@@ -19,6 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.viewinterop.AndroidView
 import tv.kumikitv.app.Modelo
 import tv.kumikitv.app.Trailer
@@ -30,18 +34,28 @@ internal fun PantallaTrailer(modelo: Modelo, trailer: Trailer) {
     val contexto = LocalContext.current
     var estado by remember(trailer) { mutableStateOf(EstadoVideo.CARGANDO) }
     PantallaCompleta()
-    Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-        if (estado != EstadoVideo.FALLO) VideoYoutube(trailer.video, Modifier.fillMaxSize(),
-            alListo = { estado = EstadoVideo.LISTO }, alFallar = { estado = EstadoVideo.FALLO }, alTerminar = modelo::cerrarTrailer)
-        when (estado) {
-            EstadoVideo.CARGANDO -> CircularProgressIndicator()
-            EstadoVideo.FALLO -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Este tráiler no se puede ver dentro de la app.")
-                Button(onClick = { abrirEnYoutube(contexto, trailer.video) }) { Text("Abrir en YouTube") }
-            }
-            EstadoVideo.LISTO -> Unit
+    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().background(Tinta.fondo).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            BotonVolver(modelo::cerrarTrailer)
+            Text(trailer.titulo, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium)
+            Text("Tráiler", color = Tinta.lila, style = MaterialTheme.typography.labelLarge)
         }
-        TextButton(onClick = modelo::cerrarTrailer, Modifier.align(Alignment.TopStart).safeDrawingPadding()) { Text("Volver") }
+        Box(Modifier.fillMaxSize(), Alignment.Center) {
+            if (estado != EstadoVideo.FALLO) VideoYoutube(trailer.video, Modifier.fillMaxSize(),
+                alListo = { estado = EstadoVideo.LISTO }, alFallar = { estado = EstadoVideo.FALLO }, alTerminar = modelo::cerrarTrailer)
+            when (estado) {
+                EstadoVideo.CARGANDO -> Text("Cargando tráiler…", color = Tinta.suave)
+                EstadoVideo.FALLO -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icono(Simbolo.Cine, Modifier.size(32.dp), Tinta.lila)
+                    Text("No se pudo reproducir el tráiler aquí.", textAlign = TextAlign.Center)
+                    Button(onClick = { abrirEnYoutube(contexto, trailer.video) }) { Text("Abrir en YouTube") }
+                }
+                EstadoVideo.LISTO -> Unit
+            }
+        }
     }
 }
 

@@ -179,7 +179,7 @@ internal fun PanelTelevisores(cerrar: () -> Unit) {
                 Text("El celular y la TV deben estar en la misma red Wi-Fi, y la TV encendida.",
                     color = Tinta.suave, style = MaterialTheme.typography.bodySmall)
             }
-            LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(rutas, key = { it.id }) { ruta ->
                     val activa = ruta.id == elegida?.id
                     val conectando = ruta.connectionState == MediaRouter.RouteInfo.CONNECTION_STATE_CONNECTING ||
@@ -203,8 +203,8 @@ internal fun PanelTelevisores(cerrar: () -> Unit) {
                             val detalle = when {
                                 conectando -> "Conectando… La TV puede tardar unos segundos."
                                 activa -> "Viendo aquí"
-                                numeroDeSerie.matches(ruta.name.toString()) -> "Puedes ponerle nombre en Google Home"
-                                else -> ruta.description?.toString().orEmpty()
+                                numeroDeSerie.matches(ruta.name.toString()) -> "TV sin nombre"
+                                else -> ""
                             }
                             if (detalle.isNotEmpty()) Text(detalle, color = Tinta.suave,
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

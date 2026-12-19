@@ -36,7 +36,7 @@ fun App(modelo: Modelo) {
     }
     Surface(Modifier.fillMaxSize(), color = Tinta.fondo) {
         // Con el video abierto el catálogo queda debajo, quieto: no se anima lo que no se ve.
-        CompositionLocalProvider(LocalAnimar provides (modelo.viendo == null && modelo.detalle == null && modelo.trailer == null)) {
+        CompositionLocalProvider(LocalAnimar provides (LocalAnimar.current && modelo.viendo == null && modelo.detalle == null && modelo.trailer == null)) {
         Box(Modifier.fillMaxSize().tapado(modelo.viendo != null || modelo.detalle != null || modelo.trailer != null)) {
         AnimatedContent(
             targetState = if (iniciar) Pantalla.Cargando else modelo.pantalla,

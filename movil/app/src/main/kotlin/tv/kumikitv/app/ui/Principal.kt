@@ -1,7 +1,7 @@
 package tv.kumikitv.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,13 +20,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tv.kumikitv.app.EstadoLista
@@ -59,14 +58,15 @@ internal fun Principal(modelo: Modelo) {
     var desplazando by remember { mutableStateOf(false) }
     BackHandler(seccion != Seccion.INICIO) { modelo.irA(Seccion.INICIO) }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-        val compacto = maxHeight < 540.dp || WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        val teclado = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val compacto = maxHeight < 540.dp || teclado
         Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(!compacto, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            if (!compacto) {
                 CompositionLocalProvider(LocalAnimar provides (LocalAnimar.current && !desplazando)) {
                     Cabecera(seccion, cantidad(modelo)) { cuenta = true }
                 }
             }
-            if (compacto) Spacer(Modifier.statusBarsPadding())
+            if (compacto) Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
             Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
                 modelo.aviso?.let { aviso ->
                     Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -74,20 +74,26 @@ internal fun Principal(modelo: Modelo) {
                         TextButton(onClick = modelo::cerrarAviso) { Text("Entendido") }
                     }
                 }
+                val animar = LocalAnimar.current
+                val entrada = remember(seccion) { Animatable(if (animar) .55f else 1f) }
+                LaunchedEffect(seccion, animar) {
+                    if (animar) entrada.animateTo(1f, tween(145)) else entrada.snapTo(1f)
+                }
                 posiciones.SaveableStateProvider(seccion.name) {
-                    when (seccion) {
-                        Seccion.INICIO -> Inicio(modelo)
-                        Seccion.VIVO -> Catalogo(modelo, Tipo.VIVO, compacto, { desplazando = it }) { cuenta = true }
-                        Seccion.CINE -> Cine(modelo, compacto, { desplazando = it }) { cuenta = true }
+                    Column(Modifier.fillMaxSize().graphicsLayer { alpha = entrada.value }) {
+                        when (seccion) {
+                            Seccion.INICIO -> Inicio(modelo, compacto, { desplazando = it }) { cuenta = true }
+                            Seccion.VIVO -> Catalogo(modelo, Tipo.VIVO, compacto, { desplazando = it }) { cuenta = true }
+                            Seccion.CINE -> Cine(modelo, compacto, { desplazando = it }) { cuenta = true }
+                        }
                     }
                 }
             }
             val r = modelo.reproduccion
-            AnimatedVisibility(r.enTv != null && modelo.viendo == null && r.actual != null,
-                enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            if (!teclado && r.enTv != null && modelo.viendo == null && r.actual != null) {
                 BarraTv(modelo)
             }
-            Navegacion(seccion) {
+            if (!teclado) Navegacion(seccion) {
                 foco.clearFocus()
                 if (it != seccion) modelo.irA(it)
             }
@@ -97,14 +103,9 @@ internal fun Principal(modelo: Modelo) {
 }
 
 private fun cantidad(modelo: Modelo): String? {
-    val (tipo, uno, varios) = when (modelo.seccion) {
-        Seccion.INICIO -> return null
-        Seccion.VIVO -> Triple(Tipo.VIVO, "canal", "canales")
-        Seccion.CINE -> if (modelo.cine == Tipo.SERIE) Triple(Tipo.SERIE, "serie", "series")
-        else Triple(Tipo.PELICULA, "película", "películas")
-    }
-    val n = (modelo.listas[tipo] as? EstadoLista.Lista)?.elementos?.size ?: return null
-    return NumberFormat.getIntegerInstance(Locale.US).format(n) + " " + if (n == 1) uno else varios
+    if (modelo.seccion != Seccion.VIVO) return null
+    val n = (modelo.listas[Tipo.VIVO] as? EstadoLista.Lista)?.elementos?.size ?: return null
+    return NumberFormat.getIntegerInstance(Locale.US).format(n) + if (n == 1) " canal" else " canales"
 }
 
 /** Lo que va en la TV mientras se recorre el catálogo: tocarla vuelve al video. */
@@ -156,52 +157,80 @@ internal fun BotonCuenta(alAbrir: () -> Unit) {
 
 @Composable
 private fun Cabecera(seccion: Seccion, cantidad: String?, alAbrir: () -> Unit) {
-    Box(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val altoEscena = (maxWidth * .28f).coerceAtMost(252.dp)
         Noche(Modifier.matchParentSize(), cabecera = true)
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(start = 20.dp, end = 14.dp, top = 5.dp, bottom = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Marca()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Marca() }
+                if (seccion == Seccion.CINE) TransmitirSiDisponible()
                 BotonCuenta(alAbrir)
             }
-            Spacer(Modifier.height(37.dp))
-            AnimatedContent(seccion, transitionSpec = {
-                (fadeIn(tween(250, 80)) + slideInVertically { it / 4 }).togetherWith(fadeOut(tween(140)))
-            }, label = "Título") {
-                Text(it.titulo, style = MaterialTheme.typography.headlineMedium, fontSize = 32.sp, lineHeight = 39.sp)
-            }
-            Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (cantidad != null) {
-                    if (seccion == Seccion.VIVO) Box(Modifier.size(7.dp).background(Tinta.aviso, CircleShape))
-                    Text(cantidad, color = Tinta.suave, style = MaterialTheme.typography.bodyMedium)
+            if (seccion == Seccion.VIVO) {
+                Spacer(Modifier.height(37.dp))
+                Text(seccion.titulo, style = MaterialTheme.typography.headlineMedium, fontSize = 32.sp, lineHeight = 39.sp)
+                Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (cantidad != null) {
+                        Box(Modifier.size(7.dp).background(Tinta.aviso, CircleShape))
+                        Text(cantidad, color = Tinta.suave, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
+            } else {
+                val minimo = if (seccion == Seccion.CINE) 33.dp else 55.dp
+                Spacer(Modifier.height(if (altoEscena > 150.dp) altoEscena - 61.dp else minimo))
             }
         }
     }
 }
 
 @Composable
+internal fun TransmitirSiDisponible() {
+    val contexto = LocalContext.current
+    if (remember(contexto) { Transmision.disponible(contexto) }) {
+        Box(Modifier.background(Tinta.fondo.copy(.68f), CircleShape)) {
+            BotonTransmitir(conectado = Transmision.tv != null)
+        }
+    }
+}
+
+@Composable
 private fun Navegacion(actual: Seccion, elegir: (Seccion) -> Unit) {
-    Column(Modifier.background(Tinta.superficie).navigationBarsPadding()) {
+    Column(Modifier.background(Tinta.superficie).navigationBarsPadding()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         HorizontalDivider(color = Tinta.filete.copy(.65f))
-        Row(Modifier.selectableGroup().fillMaxWidth().padding(horizontal = 8.dp)) {
-            Seccion.entries.forEach { seccion ->
-                val activo = seccion == actual
-                val tono by animateColorAsState(if (activo) Tinta.lila else Tinta.suave, label = "Pestaña")
-                Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-                    .selectable(activo, role = Role.Tab, onClick = { elegir(seccion) })
-                    .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(58.dp, 32.dp), Alignment.Center) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            activo, enter = expandHorizontally(expandFrom = Alignment.CenterHorizontally) + fadeIn(),
-                            exit = shrinkHorizontally(shrinkTowards = Alignment.CenterHorizontally) + fadeOut(),
-                        ) { Box(Modifier.size(58.dp, 32.dp).background(Tinta.lila.copy(.17f), CircleShape)) }
-                        Icono(seccion.icono, Modifier.size(23.dp), tono)
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val apaisado = maxWidth >= 600.dp
+            Row(Modifier.widthIn(max = 840.dp).fillMaxWidth().selectableGroup()
+                .height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                Seccion.entries.forEach { seccion ->
+                    val activo = seccion == actual
+                    val tono = if (activo) Tinta.lila else Tinta.suave
+                    val peso = when (seccion) {
+                        Seccion.INICIO -> .8f
+                        Seccion.VIVO -> 1f
+                        Seccion.CINE -> 1.38f
                     }
-                    Text(seccion.titulo, color = tono, style = MaterialTheme.typography.labelMedium,
-                        fontSize = 13.sp, fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium)
+                    Box(Modifier.weight(peso).fillMaxHeight()
+                        .selectable(activo, role = Role.Tab, onClick = { elegir(seccion) })
+                        .heightIn(min = 52.dp).padding(vertical = 6.dp), Alignment.Center) {
+                        val icono = @Composable {
+                            Box(Modifier.size(48.dp, 29.dp)
+                                .background(if (activo) Tinta.lila.copy(.18f) else androidx.compose.ui.graphics.Color.Transparent,
+                                    CircleShape), Alignment.Center) {
+                                Icono(seccion.icono, Modifier.size(22.dp), tono)
+                            }
+                        }
+                        val nombre = @Composable {
+                            Text(seccion.titulo, color = tono, style = MaterialTheme.typography.labelMedium,
+                                fontSize = if (this@BoxWithConstraints.maxWidth < 360.dp) 12.sp else 13.sp, textAlign = TextAlign.Center,
+                                fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium)
+                        }
+                        if (apaisado) Row(verticalAlignment = Alignment.CenterVertically) { icono(); nombre() }
+                        else Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) { icono(); nombre() }
+                    }
                 }
             }
         }

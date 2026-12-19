@@ -13,6 +13,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -100,7 +103,7 @@ fun Reproductor(modelo: Modelo, inicial: Elemento) {
                     "${error.errorCodeName}\n${r.datos}", color = Tinta.suave, textAlign = TextAlign.Center,
                     fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
                     Button(onClick = r::reintentar) { Text("Reintentar") }
                     if (r.haySiguiente) OutlinedButton(onClick = r::siguiente) { Text("Siguiente capítulo") }
                     OutlinedButton(onClick = modelo::cerrarVideo) { Text("Volver") }
@@ -109,27 +112,9 @@ fun Reproductor(modelo: Modelo, inicial: Elemento) {
         } else AnimatedVisibility(controles || verDatos || enTv != null, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxWidth().background(
                 Brush.verticalGradient(listOf(Tinta.fondo.copy(.94f), Color.Transparent))
-            ).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = modelo::cerrarVideo) {
-                        Icono(Simbolo.Volver, Modifier.size(20.dp))
-                        Text("Volver", Modifier.padding(start = 6.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(elemento.tituloCompleto, color = Tinta.papel, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        if (elemento.episodio) Text(elemento.nombre, color = Tinta.suave, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (r.haySiguiente) {
-                        TextButton(onClick = r::siguiente) {
-                            Text("Siguiente capítulo")
-                            Icono(Simbolo.Play, Modifier.padding(start = 6.dp).size(13.dp))
-                        }
-                    }
-                    if (puedeTransmitir && (!vivo || Transmision.CANALES_EN_TV)) BotonTransmitir(conectado = enTv != null)
-                    TextButton(onClick = { verDatos = !verDatos }) { Text("Datos") }
-                }
+            ).safeDrawingPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                BarraReproductor(elemento, r.haySiguiente, puedeTransmitir, enTv != null,
+                    modelo::cerrarVideo, r::siguiente) { verDatos = !verDatos }
                 enTv?.let { tv ->
                     Row(
                         Modifier.padding(top = 4.dp).background(Tinta.lila.copy(.16f), CircleShape)
@@ -160,6 +145,40 @@ fun Reproductor(modelo: Modelo, inicial: Elemento) {
                         fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BarraReproductor(
+    elemento: Elemento, haySiguiente: Boolean, puedeTransmitir: Boolean, conectado: Boolean,
+    volver: () -> Unit, siguiente: () -> Unit, datos: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compacto = maxWidth < 660.dp * LocalDensity.current.fontScale
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compacto) 4.dp else 14.dp)) {
+            BotonVolver(volver)
+            Column(Modifier.weight(1f)) {
+                Text(elemento.tituloCompleto, color = Tinta.papel, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                if (elemento.episodio) Text(elemento.nombre, color = Tinta.suave, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+            if (haySiguiente) {
+                if (compacto) IconButton(siguiente, Modifier.semantics { contentDescription = "Siguiente capítulo" }) {
+                    Icono(Simbolo.Siguiente, Modifier.size(22.dp), Tinta.lila)
+                } else TextButton(siguiente) {
+                    Text("Siguiente capítulo")
+                    Icono(Simbolo.Siguiente, Modifier.padding(start = 8.dp).size(18.dp))
+                }
+            }
+            if (puedeTransmitir && (elemento.tipo != Tipo.VIVO || Transmision.CANALES_EN_TV)) {
+                BotonTransmitir(conectado)
+            }
+            IconButton(datos, Modifier.semantics { contentDescription = "Datos" }) {
+                Icono(Simbolo.Info, Modifier.size(23.dp), Tinta.papel)
             }
         }
     }

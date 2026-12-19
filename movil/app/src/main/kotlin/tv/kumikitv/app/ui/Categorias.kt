@@ -37,7 +37,7 @@ internal fun BotonCategorias(elegida: Categoria?, compacto: Boolean, abrir: () -
             .clip(forma).background(if (activo) Tinta.lila else Tinta.realce)
             .border(1.dp, if (activo) Tinta.lila else Tinta.filete, forma)
             .clickable(role = Role.Button, onClick = abrir)
-            .semantics { contentDescription = "Filtrar por categoría" }
+            .semantics { contentDescription = elegida?.let { "Categorías, ${it.nombre}" } ?: "Categorías" }
             .padding(horizontal = if (compacto) 14.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

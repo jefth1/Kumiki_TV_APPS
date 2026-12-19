@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,13 +30,12 @@ import tv.kumikitv.app.datos.Elemento
 import tv.kumikitv.app.datos.Tipo
 import tv.kumikitv.app.datos.coincide
 
-private fun columnas(tipo: Tipo) = GridCells.Adaptive(if (tipo == Tipo.VIVO) 320.dp else 101.dp)
+@Composable
+private fun columnas(tipo: Tipo) = GridCells.Adaptive(if (tipo == Tipo.VIVO) 320.dp else 101.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.28f))
 
 @Composable
 internal fun Cargando(tipo: Tipo) {
-    val pulso by rememberInfiniteTransition(label = "Carga").animateFloat(.4f, .95f,
-        infiniteRepeatable(tween(680), RepeatMode.Reverse), label = "Pulso")
-    LazyVerticalGrid(columnas(tipo), Modifier.fillMaxSize().graphicsLayer { alpha = pulso },
+    LazyVerticalGrid(columnas(tipo), Modifier.fillMaxSize().graphicsLayer { alpha = .7f },
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         userScrollEnabled = false) {
@@ -80,7 +81,7 @@ internal fun Resultados(
         Centro {
             Icono(tipo.icono, Modifier.size(44.dp), Tinta.lila)
             Text(
-                if (consulta.isEmpty()) "Tu proveedor no tiene nada en esta sección." else "No hay resultados para «$consulta».",
+                if (consulta.isEmpty()) "Por ahora no hay nada en esta sección." else "No hay resultados para «$consulta».",
                 color = Tinta.suave, textAlign = TextAlign.Center,
             )
         }
@@ -129,7 +130,13 @@ internal val Elemento.anio get() = anioFinal.find(nombre)?.groupValues?.get(1) ?
 internal fun Cartel(elemento: Elemento, abrir: () -> Unit) {
     Column(Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = abrir),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Arte(elemento, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+        Box {
+            Arte(elemento, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+            elemento.calificacion?.let { nota ->
+                Calificacion(nota, Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .background(Tinta.fondo.copy(.9f), CircleShape).padding(horizontal = 7.dp, vertical = 3.dp))
+            }
+        }
         Column {
             Text(elemento.titulo, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
                 lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -139,7 +146,17 @@ internal fun Cartel(elemento: Elemento, abrir: () -> Unit) {
 }
 
 @Composable
-internal fun Arte(elemento: Elemento, modifier: Modifier) {
+internal fun Calificacion(nota: Float, modifier: Modifier = Modifier) {
+    val texto = "%.1f".format(java.util.Locale.US, nota)
+    Row(modifier.clearAndSetSemantics { contentDescription = "Calificación $texto de 10" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icono(Simbolo.Estrella, Modifier.size(14.dp), Tinta.aviso)
+        Text(texto, style = MaterialTheme.typography.labelMedium, fontFamily = GeistMono, color = Tinta.papel)
+    }
+}
+
+@Composable
+internal fun Arte(elemento: Elemento, modifier: Modifier, url: String = elemento.imagen) {
     val canal = elemento.tipo == Tipo.VIVO
     val acento = when ((elemento.id.hashCode() and Int.MAX_VALUE) % 4) {
         0 -> Color(0xFF5D4361)
@@ -147,13 +164,12 @@ internal fun Arte(elemento: Elemento, modifier: Modifier) {
         2 -> Color(0xFF4F417D)
         else -> Color(0xFF374B78)
     }
-    val url = elemento.imagen
     var cargada by remember(url) { mutableStateOf(false) }
     Box(modifier.clip(MaterialTheme.shapes.small)
         .background(Brush.linearGradient(listOf(if (cargada) Tinta.realce else acento, Tinta.superficie))), Alignment.Center) {
         if (!cargada) Icono(elemento.tipo.icono, Modifier.size(if (canal) 23.dp else 34.dp), Tinta.lila)
         if (url.isNotEmpty()) {
-            val opacidad by animateFloatAsState(if (cargada) 1f else 0f, tween(180), label = "Portada")
+            val opacidad by animateFloatAsState(if (cargada) 1f else 0f, tween(if (LocalAnimar.current) 150 else 0), label = "Portada")
             AsyncImage(
                 model = url, contentDescription = null,
                 modifier = Modifier.fillMaxSize().padding(if (canal) 4.dp else 0.dp).graphicsLayer { alpha = opacidad },
