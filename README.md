@@ -4,8 +4,9 @@ Las aplicaciones de kumikiTV para ver TV en vivo, películas y series con tu cue
 
 | Dónde se ve | Carpeta | Estado |
 | --- | --- | --- |
-| Celular Android | [`movil/`](movil/) | **1.0.1** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/latest) |
+| Celular Android | [`movil/`](movil/) | **1.1.0** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/latest) |
 | PC | [`pc/`](pc/) | 0.1.0 beta. Probada en Linux; en Windows falta probarla |
+| Tele o caja con Android TV | [`movil/`](movil/) | En pruebas: es la misma app, falta probarla en teles reales |
 | Smart TV Samsung y LG | [`smart-tv/`](smart-tv/) | Por hacer |
 
 <p>
@@ -23,12 +24,12 @@ Las capturas usan un catálogo inventado. Las aplicaciones no incluyen canales, 
 2. Ábrelo. Si Android lo pide, permite instalar aplicaciones desde tu navegador.
 3. Entra con el servidor, el usuario y la contraseña de tu cuenta.
 
-Necesita Android 7 o más nuevo. Las siguientes versiones se instalan encima, sin perder la sesión ni lo que estabas viendo.
+Necesita Android 7 o más nuevo. Desde la 1.1.0, la app avisa cuando hay una versión nueva y la instala encima, sin perder la sesión ni lo que estabas viendo.
 
 ## Cómo está organizado
 
 ```text
-movil/      App para celular: Kotlin, Jetpack Compose y Media3
+movil/      App para celular y Android TV: Kotlin, Jetpack Compose y Media3
 pc/         App de escritorio: Python, GTK 3 y mpv
 smart-tv/   Apps para Samsung (Tizen) y LG (webOS)
 ```
