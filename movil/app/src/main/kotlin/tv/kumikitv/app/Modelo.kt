@@ -278,7 +278,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             val guardado = if (forzar || copia == null) null else withContext(Dispatchers.IO) { copia.leer(cual) }
             if (guardado != null) {
                 listas = listas + (cual to EstadoLista.Lista(guardado.elementos))
-                listas = listas + (cual to preparar(guardado.elementos, guardado.nombres))
+                // Primero se prepara y luego se lee `listas`: si se lee antes de esperar, se pisa lo que otro catálogo cargó entretanto.
+                val lista = preparar(guardado.elementos, guardado.nombres)
+                listas = listas + (cual to lista)
                 if (System.currentTimeMillis() - guardado.fecha < VIGENCIA_MS) return@launch
             } else {
                 listas = listas + (cual to EstadoLista.Cargando)
@@ -301,7 +303,8 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
             if (guardado == null) listas = listas + (cual to EstadoLista.Lista(elementos))
             val mapa = nombres.await()
-            listas = listas + (cual to preparar(elementos, mapa))
+            val lista = preparar(elementos, mapa)
+            listas = listas + (cual to lista)
             withContext(Dispatchers.IO) { copia?.guardar(cual, elementos, mapa, System.currentTimeMillis()) }
         }
     }
