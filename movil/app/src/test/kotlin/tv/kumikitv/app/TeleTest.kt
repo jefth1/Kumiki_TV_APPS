@@ -3,6 +3,12 @@ package tv.kumikitv.app
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,6 +20,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.imageDecoderEnabled
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,10 +40,9 @@ import org.robolectric.annotation.GraphicsMode
 import tv.kumikitv.app.datos.ArchivoHistorial
 import tv.kumikitv.app.datos.Credenciales
 import tv.kumikitv.app.datos.Tipo
+import tv.kumikitv.app.ui.TemaKumiki
 import tv.kumikitv.app.ui.Transmision
-import tv.kumikitv.app.ui.tele.salto
-import tv.kumikitv.app.ui.tele.tiempo
-import java.io.File
+import tv.kumikitv.app.ui.tele.*
 
 /** La app en una tele de 1080p, manejada solo con el control remoto. Capturas en build/capturas/tele. */
 @OptIn(ExperimentalTestApi::class)
@@ -53,17 +61,17 @@ class TeleTest {
 
     @After fun cerrar() = servidor.close()
 
-    private fun entrar() {
+    private fun entrar(nueva: Boolean = false) {
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(app.activity).imageDecoderEnabled(false).build())
         hasta("el formulario") { modelo.pantalla is Pantalla.Entrar }
         val carpeta = modelo.getApplication<Application>().noBackupFilesDir
-        ArchivoHistorial(carpeta, Credenciales.desde(servidor.url, "ana", "secreta")).guardar(muestra.historial())
+        if (!nueva) ArchivoHistorial(carpeta, Credenciales.desde(servidor.url, "ana", "secreta")).guardar(muestra.historial())
         app.runOnUiThread { modelo.entrar(servidor.url, "ana", "secreta") }
         hasta("el catálogo") { modelo.pantalla == Pantalla.Catalogo }
         // Los tres a la vez, a propósito: uno no debe borrar lo que cargó otro.
         app.runOnUiThread { Tipo.entries.forEach { if (modelo.listas[it] == null) modelo.cargar(it) } }
         hasta("los catálogos") { Tipo.entries.all { (modelo.listas[it] as? EstadoLista.Lista)?.categorias?.isNotEmpty() == true } }
-        app.waitUntilAtLeastOneExists(hasText("Seguir viendo"), 10_000)
+        app.waitUntilAtLeastOneExists(hasText(if (nueva) "¿Qué quieres ver?" else "Seguir viendo"), 10_000)
         app.runOnUiThread { modelo.cerrarAviso() }
         reposo()
     }
@@ -105,7 +113,7 @@ class TeleTest {
         assertFalse(Transmision.disponible(app.activity))
         assertTrue("Foco inicial: ${foco()}", "Inicio" in foco())
         captura("01-inicio")
-        tecla(listOf(Key.DirectionRight))
+        tecla(listOf(Key.DirectionDown))
         assertTrue("Foco en la fila: ${foco()}", "El faro de noviembre" in foco())
         tecla(listOf(Key.DirectionDown, Key.DirectionDown))
         val elegida = foco()
@@ -127,11 +135,12 @@ class TeleTest {
 
     @Test fun `canales con el control`() {
         entrar()
-        tecla(listOf(Key.DirectionDown, Key.DirectionCenter))
+        tecla(listOf(Key.DirectionRight, Key.DirectionCenter))
         app.waitUntilAtLeastOneExists(hasText("Noticias 24"), 5_000)
         captura("03-canales")
-        tecla(listOf(Key.DirectionRight, Key.DirectionRight))
+        tecla(listOf(Key.DirectionDown, Key.DirectionRight))
         assertTrue("Foco en canales: ${foco()}", "Noticias 24" in foco())
+        captura("09-foco-canal")
         tecla(listOf(Key.DirectionCenter))
         assertEquals("Noticias 24", modelo.viendo?.nombre)
         tecla(listOf(Key.DirectionUp))
@@ -140,6 +149,7 @@ class TeleTest {
         assertEquals("Retro TV", modelo.viendo?.nombre)
         captura("04-canal")
         tecla(listOf(Key.Eight))
+        captura("10-numero")
         hasta("el canal 8") { app.mainClock.advanceTimeBy(300); modelo.viendo?.nombre == "Fútbol Max" }
         app.runOnUiThread { app.activity.onBackPressedDispatcher.onBackPressed() }
         reposo()
@@ -164,17 +174,289 @@ class TeleTest {
 
     @Test fun `peliculas, busqueda y cuenta`() {
         entrar()
-        tecla(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
+        tecla(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionCenter))
         app.waitUntilAtLeastOneExists(hasText("Marea roja en Tampico"), 5_000)
         captura("06-peliculas")
-        tecla(listOf(Key.DirectionDown, Key.DirectionCenter))
+        tecla(listOf(Key.DirectionRight, Key.DirectionCenter))
         app.waitUntilAtLeastOneExists(hasText("Cerrar sesión"), 5_000)
         captura("07-cuenta")
-        tecla(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter))
+        tecla(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.DirectionLeft, Key.DirectionLeft, Key.DirectionCenter, Key.DirectionDown))
         app.onNode(hasSetTextAction()).performTextInput("luna")
         app.waitUntilAtLeastOneExists(hasText("Diecisiete lunas"), 5_000)
         app.onNodeWithText("Detective Luna").assertExists()
         captura("08-buscar")
+    }
+
+    private fun atras() {
+        app.runOnUiThread { app.activity.onBackPressedDispatcher.onBackPressed() }
+        reposo()
+    }
+
+    @Test fun `entrar con el control`() {
+        hasta("entrar") { modelo.pantalla is Pantalla.Entrar }
+        app.waitUntilAtLeastOneExists(hasSetTextAction(), 5_000)
+        reposo()
+        app.onAllNodes(hasSetTextAction())[0].assertIsFocused()
+        captura("11-entrar")
+        tecla(listOf(Key.DirectionDown, Key.DirectionDown))
+        app.onAllNodes(hasSetTextAction())[2].assertIsFocused()
+        tecla(listOf(Key.DirectionDown, Key.DirectionCenter))
+        app.onNodeWithText("Escribe la dirección del servidor.").assertExists()
+        captura("12-validacion")
+    }
+
+    @Test fun `cuenta nueva y volver al menu`() {
+        entrar(nueva = true)
+        captura("13-nueva")
+        tecla(listOf(Key.DirectionDown, Key.DirectionCenter))
+        assertEquals(Seccion.VIVO, modelo.seccion)
+        tecla(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionDown))
+        assertTrue(foco(), "Deportes Uno" in foco())
+        atras()
+        assertTrue(foco(), "TV en vivo" in foco())
+        atras()
+        assertTrue(foco(), "Inicio" in foco())
+    }
+
+    @Test fun `foco en el centro y al final de una fila`() {
+        entrar()
+        tecla(List(3) { Key.DirectionDown } + List(3) { Key.DirectionRight })
+        assertTrue(foco(), "Tren nocturno" in foco())
+        captura("14-centro")
+        tecla(List(12) { Key.DirectionRight })
+        assertTrue(foco(), "El faro" in foco())
+        captura("15-final")
+        tecla(listOf(Key.DirectionCenter))
+        hasta("ficha") { modelo.fichas.values.any { it is EstadoFicha.Lista } }
+        reposo()
+        assertTrue(foco(), "Continuar" in foco())
+        captura("16-continuar")
+        atras()
+        assertTrue(foco(), "El faro" in foco())
+        atras()
+        assertTrue(foco(), "Inicio" in foco())
+    }
+
+    @Test fun `avance y seleccion de audio`() {
+        val pelicula = muestra.historial().seguirViendo.first().elemento
+        var idioma = ""
+        val pistas = listOf(Pista("Español", true) {}, Pista("Inglés", false) { idioma = "Inglés" })
+        val subtitulos = listOf(Pista("Sin subtítulos", true) {}, Pista("Español", false) {})
+        app.runOnUiThread {
+            app.activity.setContent {
+                TemaKumiki {
+                    Surface { Box(Modifier.fillMaxSize()) {
+                        BandaVideo(pelicula, true, 3_725_000, 6_720_000, true, Modifier.align(Alignment.BottomStart))
+                    } }
+                }
+            }
+        }
+        reposo()
+        app.onNodeWithText("1:02:05").assertExists()
+        captura("17-avance")
+        app.runOnUiThread {
+            app.activity.setContent {
+                TemaKumiki {
+                    Surface { Box(Modifier.fillMaxSize()) {
+                        PanelPistas(pistas, subtitulos, true, Modifier.align(Alignment.CenterEnd), {}, {})
+                    } }
+                }
+            }
+        }
+        reposo()
+        tecla(List(3) { Key.DirectionDown })
+        assertTrue(foco(), "Inglés" in foco())
+        captura("18-audio")
+        tecla(listOf(Key.DirectionCenter))
+        assertEquals("Inglés", idioma)
+    }
+
+    @Test fun `error al retomar y regreso desde el panel`() {
+        entrar()
+        tecla(listOf(Key.DirectionDown, Key.DirectionCenter))
+        hasta("error de video") { shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS); modelo.reproduccion.fallo != null }
+        reposo()
+        app.onNodeWithText("Reintentar").assertExists()
+        captura("19-error-video")
+        tecla(listOf(Key.DirectionDown))
+        assertTrue(foco(), "Volver al video" in foco())
+        atras()
+        assertNotNull(modelo.viendo)
+        atras()
+        assertTrue(foco(), "El faro" in foco())
+    }
+
+    @Test fun `carga y reintento desde inicio`() {
+        val responder = servidor.responder
+        val espera = CountDownLatch(1)
+        servidor.responder = { ruta ->
+            if ("get_live_streams" in ruta) { espera.await(15, TimeUnit.SECONDS); 500 to "" }
+            else responder(ruta)
+        }
+        hasta("acceso") { modelo.pantalla is Pantalla.Entrar }
+        app.runOnUiThread { modelo.entrar(servidor.url, "ana", "secreta") }
+        app.waitUntilAtLeastOneExists(hasText("Cargando los canales…"), 8_000)
+        captura("20-carga")
+        espera.countDown()
+        app.waitUntilAtLeastOneExists(hasText("Reintentar"), 5_000)
+        tecla(List(2) { Key.DirectionDown })
+        assertTrue(foco(), "Reintentar" in foco())
+        captura("21-error")
+        servidor.responder = responder
+        tecla(listOf(Key.DirectionCenter))
+        hasta("canales") { modelo.listas[Tipo.VIVO] is EstadoLista.Lista }
+        reposo()
+        assertTrue(foco(), "Inicio" in foco())
+    }
+
+    @Test fun `muchas categorias y temporadas`() {
+        val responder = servidor.responder
+        servidor.responder = { ruta ->
+            when {
+                "get_live_categories" in ruta -> 200 to (1..50).joinToString(",", "[", "]") {
+                    """{"category_id":"$it","category_name":"Grupo $it"}"""
+                }
+                "get_live_streams" in ruta -> 200 to (1..1200).joinToString(",", "[", "]") {
+                    """{"num":$it,"stream_id":$it,"name":"Señal $it","category_id":${(it-1)%50+1}}"""
+                }
+                "get_series_info" in ruta -> 200 to (1..20).joinToString(",", """{"episodes":{""", "}}") { t ->
+                    (1..100).joinToString(",", "\"$t\":[", "]") {
+                        """{"id":"${t*1000+it}","episode_num":$it,"title":"La primera guardia del último farero de la costa y la tormenta"}"""
+                    }
+                }
+                else -> responder(ruta)
+            }
+        }
+        entrar()
+        tecla(listOf(Key.DirectionRight, Key.DirectionCenter) + List(12) { Key.DirectionDown } + Key.DirectionCenter)
+        assertTrue(foco(), "Grupo 11" in foco())
+        captura("22-categorias")
+        tecla(listOf(Key.DirectionRight))
+        assertTrue(foco(), "Señal 11" in foco())
+        tecla(listOf(Key.DirectionLeft, Key.DirectionLeft))
+        assertTrue(foco(), "TV en vivo" in foco())
+        val serie = (modelo.listas[Tipo.SERIE] as EstadoLista.Lista).elementos.last().copy(nombre = "Una historia muy larga ".repeat(7))
+        app.runOnUiThread { modelo.abrir(serie) }
+        hasta("capítulos") { modelo.fichas[serie.clave] is EstadoFicha.Lista }
+        reposo()
+        tecla(listOf(Key.DirectionDown) + List(6) { Key.DirectionRight } + Key.DirectionCenter)
+        assertTrue(foco(), "Temporada 7" in foco())
+        tecla(List(4) { Key.DirectionDown })
+        assertTrue(foco(), "E10" in foco())
+        captura("23-capitulos")
+        atras()
+        assertTrue(foco(), "TV en vivo" in foco())
+    }
+
+    @Test fun `ficha sin datos y serie a medias`() {
+        entrar()
+        val pelicula = (modelo.listas[Tipo.PELICULA] as EstadoLista.Lista).elementos[7].copy(calificacion = null)
+        app.runOnUiThread { modelo.abrir(pelicula) }
+        hasta("ficha vacía") { modelo.fichas[pelicula.clave] is EstadoFicha.Lista }
+        reposo()
+        assertTrue(foco(), "Ver" in foco())
+        captura("24-sin-datos")
+        atras()
+        val serie = (modelo.listas[Tipo.SERIE] as EstadoLista.Lista).elementos.first()
+        app.runOnUiThread { modelo.abrir(serie) }
+        hasta("serie") { modelo.fichas[serie.clave] is EstadoFicha.Lista }
+        reposo()
+        assertTrue(foco(), "Continuar T2 E2" in foco())
+        tecla(List(2) { Key.DirectionDown })
+        assertTrue(foco(), "E2" in foco())
+        captura("25-vistos")
+    }
+
+    @Test fun `cambio de catalogo y vuelta desde la cuadricula`() {
+        entrar()
+        tecla(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionCenter, Key.DirectionDown))
+        assertTrue(foco(), "Películas" in foco())
+        tecla(listOf(Key.DirectionRight, Key.DirectionCenter))
+        assertEquals(Tipo.SERIE, modelo.cine)
+        tecla(listOf(Key.DirectionDown, Key.DirectionRight))
+        assertTrue(foco(), "Guardianes" in foco())
+        tecla(listOf(Key.DirectionDown, Key.DirectionRight))
+        assertTrue(foco(), "Horizonte" in foco())
+        captura("26-series")
+        atras()
+        assertTrue(foco(), "Películas y series" in foco())
+        tecla(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter))
+        assertTrue(foco(), "Cancelar" in foco())
+        tecla(listOf(Key.DirectionRight))
+        assertTrue(foco(), "Sí, cerrar sesión" in foco())
+        atras()
+        assertTrue(foco(), "Cerrar sesión" in foco())
+        atras()
+        assertTrue(foco(), "Tu cuenta" in foco())
+    }
+
+    @Test fun `buscar canal por numero con el control`() {
+        entrar()
+        tecla(listOf(Key.DirectionLeft, Key.DirectionDown, Key.DirectionCenter))
+        app.onNode(hasSetTextAction()).assertIsFocused().performTextInput("12")
+        app.waitUntilAtLeastOneExists(hasText("Retro TV"), 5_000)
+        tecla(listOf(Key.DirectionDown))
+        assertTrue(foco(), "Retro TV" in foco())
+        tecla(listOf(Key.DirectionLeft))
+        assertTrue(foco(), "Buscar" in foco())
+    }
+
+    @Test fun `escribir los tres datos y entrar`() {
+        hasta("entrar") { modelo.pantalla is Pantalla.Entrar }
+        app.waitUntilAtLeastOneExists(hasSetTextAction(), 5_000)
+        reposo()
+        val campos = app.onAllNodes(hasSetTextAction())
+        tecla(listOf(Key.DirectionCenter))
+        campos[0].performTextInput(servidor.url)
+        campos[0].performImeAction()
+        campos[1].assertIsFocused().performTextInput("ana")
+        campos[1].performImeAction()
+        campos[2].assertIsFocused().performTextInput("secreta")
+        tecla(listOf(Key.DirectionDown))
+        assertTrue(foco(), "Entrar de todos modos" in foco())
+        tecla(listOf(Key.DirectionCenter))
+        hasta("catálogo") { modelo.pantalla == Pantalla.Catalogo }
+        app.waitUntilAtLeastOneExists(hasText("¿Qué quieres ver?"), 5_000)
+        reposo()
+        assertTrue(foco(), "Inicio" in foco())
+    }
+
+    @Test fun `el trailer devuelve el foco a la ficha`() {
+        entrar()
+        tecla(List(3) { Key.DirectionDown } + Key.DirectionCenter)
+        val titulo = requireNotNull(modelo.detalle)
+        app.waitUntilAtLeastOneExists(hasText("Tráiler"), 5_000)
+        tecla(listOf(Key.DirectionRight))
+        assertTrue(foco(), "Tráiler" in foco())
+        val ficha = (modelo.fichas[titulo.clave] as EstadoFicha.Lista).detalle.ficha
+        app.runOnUiThread { modelo.verTrailer(titulo, ficha.trailer) }
+        reposo()
+        assertTrue(foco(), "Volver" in foco())
+        atras()
+        assertNull(modelo.trailer)
+        assertTrue(foco(), "Tráiler" in foco())
+        atras()
+        assertTrue(foco(), "Jaguar" in foco())
+    }
+
+    @Test fun `en un canal OK abre audio y subtitulos, y Atras regresa al video`() {
+        entrar()
+        val responder = servidor.responder
+        // Un canal que tarda: ni video ni error mientras dura la prueba.
+        servidor.responder = { ruta -> if (ruta.startsWith("/live/")) Thread.sleep(20_000); responder(ruta) }
+        app.runOnUiThread { val lista = (modelo.listas[Tipo.VIVO] as EstadoLista.Lista).elementos; modelo.verCanal(lista[0], lista) }
+        reposo()
+        app.onNodeWithText("Volver al video").assertDoesNotExist()
+        tecla(listOf(Key.DirectionCenter))
+        app.onNodeWithText("Volver al video").assertExists()
+        assertTrue("Foco en el panel: ${foco()}", "Volver al video" in foco())
+        // Con el panel abierto, las flechas recorren el panel y no cambian de canal.
+        tecla(listOf(Key.DirectionDown, Key.DirectionUp))
+        assertEquals("Noticias 24", modelo.viendo?.nombre)
+        atras()
+        app.onNodeWithText("Volver al video").assertDoesNotExist()
+        tecla(listOf(Key.DirectionUp))
+        assertEquals("Canal Puerto", modelo.viendo?.nombre)
     }
 
     @Test fun `tiempos y saltos`() {

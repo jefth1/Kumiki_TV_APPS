@@ -199,7 +199,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             val guardada = withContext(Dispatchers.IO) { sesion.guardar(credenciales) }
             if (!guardada) {
                 aviso = listOfNotNull(
-                    "No se pudo recordar tu sesión en este aparato. Tendrás que entrar otra vez al abrir la app.", aviso,
+                    "No se pudo recordar tu sesión en ${if (esTele(getApplication())) "esta tele" else "este celular"}. Tendrás que entrar otra vez al abrir la app.", aviso,
                 ).joinToString("\n")
             }
         }

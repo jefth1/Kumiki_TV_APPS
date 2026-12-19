@@ -23,9 +23,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import tv.kumikitv.app.ui.GeistMono
 import tv.kumikitv.app.ui.Icono
+import tv.kumikitv.app.ui.LocalAnimar
+import tv.kumikitv.app.ui.Noche
 import tv.kumikitv.app.ui.Simbolo
 import tv.kumikitv.app.ui.Tinta
 
@@ -43,32 +49,53 @@ private val LocalMemoria = staticCompositionLocalOf { Memoria() }
  */
 @Composable
 internal fun Enfocable(
-    alPulsar: () -> Unit, modifier: Modifier = Modifier, forma: Shape = MaterialTheme.shapes.small,
-    escala: Float = 1.06f, nombre: String? = null, contenido: @Composable BoxScope.(Boolean) -> Unit,
+    alPulsar: (() -> Unit)?, modifier: Modifier = Modifier, forma: Shape = MaterialTheme.shapes.small,
+    escala: Float = 1.035f, nombre: String? = null,
+    fuente: MutableInteractionSource = remember { MutableInteractionSource() },
+    contenido: @Composable BoxScope.(Boolean) -> Unit,
 ) {
-    val fuente = remember { MutableInteractionSource() }
     val foco by fuente.collectIsFocusedAsState()
-    val tamano by animateFloatAsState(if (foco) escala else 1f, tween(120), label = "Foco")
+    val tamano by animateFloatAsState(if (foco) 1f else 1f / escala,
+        tween(105), label = "Foco")
     val memoria = LocalMemoria.current
     val propio = remember { FocusRequester() }
+    // El tamaño máximo es el medido. Incluso en el extremo de una lista cabe todo el contorno.
     Box(modifier.graphicsLayer { scaleX = tamano; scaleY = tamano }.clip(forma)
-        .border(3.dp, if (foco) Tinta.papel else Color.Transparent, forma)
+        .then(if (foco) Modifier.border(4.dp, Tinta.papel, forma) else Modifier)
         .then(if (nombre == null) Modifier else Modifier.semantics { contentDescription = nombre })
         .focusRequester(propio).onFocusChanged { if (it.isFocused && memoria.anota) memoria.ultimo = propio }
-        .clickable(fuente, indication = null, onClick = alPulsar), propagateMinConstraints = true) { contenido(foco) }
+        .then(if (alPulsar != null) Modifier.clickable(fuente, indication = null, onClick = alPulsar) else Modifier), propagateMinConstraints = true) { contenido(foco) }
 }
 
 @Composable
-internal fun BotonTele(texto: String, simbolo: Simbolo?, modifier: Modifier = Modifier, activo: Boolean = false, alPulsar: () -> Unit) {
-    Enfocable(alPulsar, modifier, MaterialTheme.shapes.medium) { foco ->
-        val tinta = if (foco || activo) Tinta.fondo else Tinta.papel
-        Row(Modifier.background(if (foco) Tinta.papel else if (activo) Tinta.lila else Tinta.realce)
-            .heightIn(min = 44.dp).padding(horizontal = 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (simbolo != null) Icono(simbolo, Modifier.size(18.dp), tinta)
-            Text(texto, color = tinta, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+internal fun BotonTele(
+    texto: String, simbolo: Simbolo?, modifier: Modifier = Modifier, activo: Boolean = false,
+    plano: Boolean = false, alPulsar: () -> Unit,
+) {
+    Enfocable(alPulsar, modifier.semantics { selected = activo }, MaterialTheme.shapes.medium) { foco ->
+        val tinta = if (foco) Tinta.fondo else if (activo) Tinta.lila else Tinta.papel
+        val fondo = when {
+            foco -> Tinta.papel
+            activo -> Tinta.lila.copy(.17f)
+            plano -> Color.Transparent
+            else -> Tinta.realce
+        }
+        Row(Modifier.background(fondo).heightIn(min = 44.dp).padding(horizontal = 13.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (simbolo != null) Icono(simbolo, Modifier.size(20.dp), tinta)
+            Text(texto, color = tinta, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@Composable
+internal fun Paisaje(modifier: Modifier) {
+    CompositionLocalProvider(LocalAnimar provides false) { Noche(modifier, cabecera = true) }
+}
+
+@Composable
+internal fun Rotulo(texto: String) {
+    Text(texto, color = Tinta.lila, fontSize = 14.sp, letterSpacing = 1.sp, fontFamily = GeistMono)
 }
 
 /**

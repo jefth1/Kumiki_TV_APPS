@@ -1,6 +1,6 @@
 # kumikiTV para Android
 
-App nativa en Kotlin con Jetpack Compose, Media3 y Coil. Versión 1.0.0, para Android 7 o más nuevo.
+App nativa en Kotlin con Jetpack Compose, Media3 y Coil, para Android 7 o más nuevo. El mismo APK sirve para celulares y para teles con Android TV o Google TV: detecta dónde está y cambia de interfaz.
 
 ## Qué hace
 
@@ -9,6 +9,12 @@ App nativa en Kotlin con Jetpack Compose, Media3 y Coil. Versión 1.0.0, para An
 - **Películas y series**: una sola sección con las pestañas Películas, Series y «A medias».
 - **Ficha**: al tocar un título se abre su descripción, calificación, género, duración, reparto y tráiler. Desde ahí se ve, se continúa o se empieza de nuevo. En las series también están las temporadas y los capítulos.
 - **Ver en la TV**: películas y series se mandan a un Chromecast, Google TV o una TV con Chromecast.
+
+### En la tele
+
+Todo se maneja con el control remoto. En canales, arriba y abajo (o CH+ y CH−) cambian de canal, los números van directo a uno y OK abre audio y subtítulos. En películas y series, izquierda y derecha adelantan o atrasan, OK pausa y abajo abre las opciones.
+
+Todavía no se ha probado en una tele real.
 
 ## Compilar y probar
 
@@ -43,7 +49,8 @@ Todo parte de `app/src/main/kotlin/tv/kumikitv/app/`.
 | `datos/Cache.kt` | Catálogo guardado; se renueva por detrás después de 6 horas |
 | `ui/Inicio.kt`, `ui/Cine.kt`, `ui/Catalogo.kt` | Las tres secciones |
 | `ui/Ficha.kt`, `ui/Trailer.kt` | Ficha de películas y series, y reproductor del tráiler |
-| `ui/Transmision.kt` | Ver en la TV |
+| `ui/Transmision.kt` | Ver en la TV desde el celular |
+| `Aparato.kt`, `ui/tele/` | Detección de tele e interfaz para control remoto. Todo lo elegible pasa por `Enfocable` (`Foco.kt`) |
 | `ui/Escena.kt`, `ui/Tema.kt` | Ilustración de los gatos, colores y tipografía |
 
 ## Detalles que conviene saber

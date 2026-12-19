@@ -26,9 +26,12 @@ import tv.kumikitv.app.Modelo
 import tv.kumikitv.app.Pantalla
 import tv.kumikitv.app.esTele
 import tv.kumikitv.app.ui.tele.Capa
+import tv.kumikitv.app.ui.tele.EntrarTele
+import tv.kumikitv.app.ui.tele.SinConexionTele
 import tv.kumikitv.app.ui.tele.FichaTele
 import tv.kumikitv.app.ui.tele.PrincipalTele
 import tv.kumikitv.app.ui.tele.ReproductorTele
+import tv.kumikitv.app.ui.tele.TrailerTele
 
 @Composable
 fun App(modelo: Modelo) {
@@ -56,14 +59,14 @@ fun App(modelo: Modelo) {
         ) { pantalla ->
             when (pantalla) {
                 Pantalla.Cargando -> {
-                    Bienvenida(entrada)
+                    if (tele) CompositionLocalProvider(LocalAnimar provides false) { Bienvenida(entrada) } else Bienvenida(entrada)
                     if (!iniciar) Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 48.dp),
                         contentAlignment = Alignment.BottomCenter) {
-                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+                        if (tele) Text("Conectando…") else CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
                     }
                 }
-                is Pantalla.Entrar -> Entrar(pantalla, modelo::entrar)
-                is Pantalla.SinConexion -> Centro {
+                is Pantalla.Entrar -> if (tele) EntrarTele(pantalla, modelo::entrar) else Entrar(pantalla, modelo::entrar)
+                is Pantalla.SinConexion -> if (tele) SinConexionTele(modelo::reanudar, modelo::salir) else Centro {
                     Marca()
                     Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)
                     TextButton(onClick = modelo::salir) { Text("Entrar con otra cuenta") }
@@ -80,7 +83,7 @@ fun App(modelo: Modelo) {
                 else PantallaFicha(modelo, it)
             }
         }
-        modelo.trailer?.let { PantallaTrailer(modelo, it) }
+        modelo.trailer?.let { if (tele) TrailerTele(modelo, it) else PantallaTrailer(modelo, it) }
         modelo.viendo?.let { elemento ->
             if (tele) ReproductorTele(modelo, elemento) else {
                 BackHandler(onBack = modelo::cerrarVideo)

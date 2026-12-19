@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -15,10 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,12 +31,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import java.util.Locale
 import kotlinx.coroutines.delay
 import tv.kumikitv.app.Modelo
 import tv.kumikitv.app.datos.Elemento
 import tv.kumikitv.app.datos.Tipo
 import tv.kumikitv.app.ui.*
-import java.util.Locale
 
 /** 3725000 → «1:02:05». */
 internal fun tiempo(ms: Long): String {
@@ -52,7 +55,8 @@ private val numeros = listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Ke
 private val numerosAparte = listOf(Key.NumPad0, Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5, Key.NumPad6, Key.NumPad7, Key.NumPad8, Key.NumPad9)
 
 /**
- * Canales: arriba/abajo o CH+/CH− cambian de canal y los números van directo a uno.
+ * Canales: arriba/abajo o CH+/CH− cambian de canal y los números van directo a uno. OK muestra qué canal es
+ * y, otra vez, abre audio y subtítulos: muchos controles no traen botón de Menú.
  * Películas y series: izquierda/derecha adelantan o atrasan y OK pausa. «Abajo» o Menú abre las opciones.
  */
 @OptIn(UnstableApi::class)
@@ -114,8 +118,13 @@ internal fun ReproductorTele(modelo: Modelo, inicial: Elemento) {
             Key.DirectionLeft, Key.MediaRewind -> if (vivo) mostrar else ({ saltar(-1, repetida) })
             Key.DirectionRight, Key.MediaFastForward -> if (vivo) mostrar else ({ saltar(1, repetida) })
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause -> ({
-                if (repetida == 0) { if (r.fallo != null) r.reintentar() else if (!vivo) r.alternarPausa() }
+                val yaVisible = visible
                 mostrar()
+                if (repetida == 0) when {
+                    r.fallo != null -> r.reintentar()
+                    !vivo -> r.alternarPausa()
+                    yaVisible -> opciones = true
+                }
             })
             Key.MediaPlay -> ({ jugador.play(); mostrar() })
             Key.MediaPause, Key.MediaStop -> ({ jugador.pause(); mostrar() })
@@ -128,50 +137,98 @@ internal fun ReproductorTele(modelo: Modelo, inicial: Elemento) {
         return accion != null
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(control).onPreviewKeyEvent(::tecla).focusable()) {
+    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(control).onPreviewKeyEvent(::tecla).focusable(enabled = !opciones)) {
         AndroidView(
             factory = { PlayerView(it).apply { useController = false; isFocusable = false; keepScreenOn = true } },
             modifier = Modifier.fillMaxSize(),
             update = { it.player = jugador; it.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); it.setErrorMessageProvider { android.util.Pair(0, "") } },
             onRelease = { it.player = null },
         )
-        r.fallo?.let { error ->
-            Column(Modifier.fillMaxSize().background(Tinta.fondo).padding(MARGEN), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                Icono(elemento.tipo.icono, Modifier.size(40.dp), Tinta.lila)
-                Text(elemento.tituloCompleto, style = MaterialTheme.typography.titleLarge)
-                Text(explicar(error, elemento, "esta tele"), textAlign = TextAlign.Center)
-                Text(if (vivo) "OK para reintentar  ·  Arriba o abajo para cambiar de canal" else "OK para reintentar  ·  Atrás para salir", color = Tinta.suave)
-            }
-        }
-        if (visible && r.fallo == null || destino != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Tinta.fondo.copy(.95f))))
-            .padding(start = MARGEN, end = MARGEN, top = 60.dp, bottom = MARGEN_ALTO), Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (vivo) Text(elemento.numero, color = Tinta.lila, fontFamily = GeistMono, fontSize = 26.sp)
-                else Icono(if (r.reproduciendo) Simbolo.Pausa else Simbolo.Play, Modifier.size(26.dp), Tinta.lila)
-                Column {
-                    Text(elemento.tituloCompleto, style = MaterialTheme.typography.titleLarge)
-                    if (elemento.episodio) Text(elemento.nombre, color = Tinta.suave)
-                }
-            }
-            if (!vivo && duracion > 0) {
-                val aqui = destino ?: posicion
-                Box(Modifier.fillMaxWidth().height(5.dp).background(Tinta.suave.copy(.35f))) {
-                    Spacer(Modifier.fillMaxHeight().fillMaxWidth((aqui.toFloat() / duracion).coerceIn(0f, 1f)).background(Tinta.lila))
-                }
-                Text("${tiempo(aqui)}  ·  ${tiempo(duracion)}", color = Tinta.suave, fontFamily = GeistMono)
-            }
-            Text(if (vivo) "Arriba y abajo: cambiar de canal  ·  Menú: audio y subtítulos" else "Abajo: audio, subtítulos y más", color = Tinta.suave, style = MaterialTheme.typography.bodySmall)
+        r.fallo?.let { ErrorVideo(elemento, explicar(it, elemento, "esta tele")) }
+        if ((visible || destino != null) && r.fallo == null && !opciones) {
+            BandaVideo(elemento, r.reproduciendo, destino ?: posicion, duracion, destino != null, Modifier.align(Alignment.BottomStart))
         }
         (digitos.ifEmpty { avisoNumero })?.let {
-            Text(it, Modifier.align(Alignment.TopEnd).padding(MARGEN).background(Tinta.superficie, MaterialTheme.shapes.medium).padding(horizontal = 22.dp, vertical = 12.dp),
-                fontFamily = GeistMono, fontSize = 30.sp)
+            Column(Modifier.align(Alignment.TopEnd).padding(horizontal = MARGEN, vertical = MARGEN_ALTO)
+                .background(Tinta.superficie, MaterialTheme.shapes.medium).padding(horizontal = 22.dp, vertical = 12.dp)) {
+                Rotulo("CANAL")
+                Text(it, fontFamily = GeistMono, fontSize = 32.sp, lineHeight = 40.sp)
+            }
         }
         if (opciones) Opciones(jugador, r.haySiguiente, Modifier.align(Alignment.CenterEnd), siguiente = { opciones = false; r.siguiente() }) { opciones = false }
     }
 }
 
-private class Pista(val nombre: String, val activa: Boolean, val elegir: () -> Unit)
+@Composable
+internal fun ErrorVideo(elemento: Elemento, mensaje: String) {
+    Box(Modifier.fillMaxSize().background(Tinta.fondo)) {
+        Paisaje(Modifier.matchParentSize())
+        Column(Modifier.align(Alignment.CenterStart).padding(start = MARGEN).width(465.dp)
+            .background(Tinta.fondo.copy(.94f), MaterialTheme.shapes.medium).padding(24.dp),
+            Arrangement.spacedBy(14.dp)) {
+            Icono(elemento.tipo.icono, Modifier.size(32.dp), Tinta.lila)
+            Text(elemento.tituloCompleto, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(mensaje)
+            if (elemento.tipo == Tipo.VIVO) Text("Con arriba o abajo puedes cambiar de canal.", color = Tinta.suave)
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Ayuda("OK", "Reintentar")
+                Ayuda("Atrás", "Salir")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Ayuda(tecla: String, accion: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tecla, Modifier.background(Tinta.realce, MaterialTheme.shapes.small).padding(horizontal = 10.dp, vertical = 3.dp),
+            color = Tinta.lila, style = MaterialTheme.typography.titleMedium)
+        Text(accion)
+    }
+}
+
+@Composable
+internal fun BandaVideo(
+    elemento: Elemento, reproduciendo: Boolean, aqui: Long, duracion: Long, saltando: Boolean, modifier: Modifier,
+) {
+    val vivo = elemento.tipo == Tipo.VIVO
+    Column(modifier.fillMaxWidth().background(Brush.verticalGradient(
+        0f to Color.Transparent, .35f to Tinta.fondo.copy(.87f), 1f to Tinta.fondo))
+        .padding(start = MARGEN, end = MARGEN, top = 92.dp, bottom = MARGEN_ALTO), Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (vivo) {
+                Arte(elemento, Modifier.size(88.dp, 62.dp))
+                if (elemento.numero.isNotEmpty()) Text(elemento.numero, color = Tinta.lila, fontFamily = GeistMono, fontSize = 30.sp)
+            } else Icono(if (reproduciendo) Simbolo.Pausa else Simbolo.Play, Modifier.size(28.dp), Tinta.lila)
+            Column(Modifier.weight(1f)) {
+                if (vivo) Rotulo("EN VIVO")
+                Text(elemento.tituloCompleto, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (elemento.episodio) Text(elemento.nombre, color = Tinta.suave, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (!vivo && duracion > 0) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Text(tiempo(aqui), color = if (saltando) Tinta.fondo else Tinta.papel, fontFamily = GeistMono,
+                    modifier = Modifier.background(if (saltando) Tinta.papel else Color.Transparent, MaterialTheme.shapes.small)
+                        .padding(horizontal = 8.dp, vertical = 4.dp))
+                Box(Modifier.weight(1f).height(7.dp).background(Tinta.filete, CircleShape)) {
+                    Spacer(Modifier.fillMaxHeight().fillMaxWidth((aqui.toFloat() / duracion).coerceIn(0f, 1f)).background(Tinta.lila, CircleShape))
+                }
+                Text(tiempo(duracion), color = Tinta.suave, fontFamily = GeistMono)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            if (vivo) Ayuda("Arriba o abajo", "Cambiar de canal")
+            else {
+                Ayuda("OK", if (reproduciendo) "Pausar" else "Reanudar")
+                Ayuda("Izquierda o derecha", "Retroceder o adelantar")
+            }
+            Ayuda(if (vivo) "OK" else "Abajo", "Audio y subtítulos")
+        }
+    }
+}
+
+internal class Pista(val nombre: String, val activa: Boolean, val elegir: () -> Unit)
 
 private fun pistas(jugador: Player, tipo: Int): List<Pista> = jugador.currentTracks.groups
     .filter { it.type == tipo && it.isSupported }.mapIndexed { i, grupo ->
@@ -185,7 +242,6 @@ private fun pistas(jugador: Player, tipo: Int): List<Pista> = jugador.currentTra
 
 @Composable
 private fun Opciones(jugador: Player, haySiguiente: Boolean, modifier: Modifier, siguiente: () -> Unit, cerrar: () -> Unit) {
-    val primero = remember { FocusRequester() }
     val audios = remember { pistas(jugador, C.TRACK_TYPE_AUDIO) }
     val subtitulos = remember {
         val hay = pistas(jugador, C.TRACK_TYPE_TEXT)
@@ -193,13 +249,24 @@ private fun Opciones(jugador: Player, haySiguiente: Boolean, modifier: Modifier,
             jugador.trackSelectionParameters = jugador.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         }) + hay
     }
+    PanelPistas(audios, subtitulos, haySiguiente, modifier, siguiente, cerrar)
+}
+
+@Composable
+internal fun PanelPistas(
+    audios: List<Pista>, subtitulos: List<Pista>, haySiguiente: Boolean, modifier: Modifier,
+    siguiente: () -> Unit, cerrar: () -> Unit,
+) {
+    val primero = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; primero.enfocar() }
-    LazyColumn(modifier.width(330.dp).fillMaxHeight().background(Tinta.superficie.copy(.97f)).focusGroup(),
-        contentPadding = PaddingValues(start = 24.dp, end = MARGEN, top = MARGEN_ALTO, bottom = MARGEN_ALTO), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier.width(370.dp).fillMaxHeight().background(Tinta.superficie)
+        .padding(start = 22.dp, end = MARGEN, top = MARGEN_ALTO, bottom = MARGEN_ALTO)
+        .focusRestorer(primero).focusGroup(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         item("cerrar") { BotonTele("Volver al video", Simbolo.Volver, Modifier.fillMaxWidth().focusRequester(primero), alPulsar = cerrar) }
         if (haySiguiente) item("siguiente") { BotonTele("Siguiente capítulo", Simbolo.Siguiente, Modifier.fillMaxWidth(), alPulsar = siguiente) }
-        for ((titulo, lista) in listOf("Audio" to audios, "Subtítulos" to subtitulos)) if (lista.isNotEmpty()) {
-            item(titulo) { Text(titulo, Modifier.padding(top = 12.dp), Tinta.suave, style = MaterialTheme.typography.titleMedium) }
+        for ((titulo, lista) in listOf("Audio" to audios, "Subtítulos" to subtitulos)) {
+            item(titulo) { Text(titulo, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge) }
+            if (lista.isEmpty()) item { Text("Sin opciones disponibles", color = Tinta.suave) }
             items(lista) { BotonTele(it.nombre, if (it.activa) Simbolo.Listo else null, Modifier.fillMaxWidth(), it.activa) { it.elegir(); cerrar() } }
         }
     }
