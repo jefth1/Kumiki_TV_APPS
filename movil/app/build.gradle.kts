@@ -1,6 +1,13 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+// La llave de la versión oficial no está en el repositorio (ver README). Sin ella, «release» sale sin firmar.
+val llave = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
 
 android {
@@ -14,12 +21,21 @@ android {
         versionCode = 100
         versionName = "1.0.0"
     }
+    signingConfigs {
+        if (!llave.isEmpty) create("oficial") {
+            storeFile = file(llave.getProperty("archivo"))
+            storePassword = llave.getProperty("clave")
+            keyAlias = llave.getProperty("alias")
+            keyPassword = llave.getProperty("clave")
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix = ".prueba"
             versionNameSuffix = "-prueba"
         }
         release {
+            signingConfig = signingConfigs.findByName("oficial")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

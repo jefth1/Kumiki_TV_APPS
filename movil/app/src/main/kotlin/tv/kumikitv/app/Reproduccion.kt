@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import tv.kumikitv.app.datos.Elemento
 import tv.kumikitv.app.datos.ErrorProveedor
+import tv.kumikitv.app.datos.Historial
 import tv.kumikitv.app.datos.Proveedor
 import tv.kumikitv.app.datos.Tipo
 import tv.kumikitv.app.ui.Transmision
@@ -122,9 +123,11 @@ class Reproduccion(private val app: Application, private val conTv: Boolean, pri
         override fun onPlaybackStateChanged(estado: Int) {
             if (estado != Player.STATE_ENDED) return
             val p = jugador ?: return
-            actual?.let { escucha.alAvanzar(it, maxOf(p.currentPosition, duracion), duracion, siguienteDe(it)) }
-            // Un canal que se corta no «termina»: se queda en pantalla como siempre.
-            if (actual?.tipo != Tipo.VIVO && !p.hasNextMediaItem()) principal.post { escucha.alTerminar() }
+            anotar()
+            // Un canal que se corta no «termina», y un archivo roto puede acabarse sin haber avanzado:
+            // en esos casos la pantalla se queda para que el cliente vea qué pasó.
+            val completo = duracion > 0 && p.currentPosition >= duracion * Historial.FINAL
+            if (actual?.tipo != Tipo.VIVO && completo && !p.hasNextMediaItem()) principal.post { escucha.alTerminar() }
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
