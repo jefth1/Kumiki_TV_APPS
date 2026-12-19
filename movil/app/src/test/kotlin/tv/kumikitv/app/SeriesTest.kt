@@ -27,7 +27,7 @@ class SeriesTest {
                                {"id":"x","episode_num":2,"title":"roto"}]}}"""
         }
         val p = Proveedor(Credenciales.desde(servidor.url, "ana", "x"))
-        val t = p.temporadas(serie)
+        val t = p.detalle(serie).temporadas
         assertEquals(listOf(1, 2), t.map { it.numero })
         assertEquals(listOf("Temporada 1", "Segunda"), t.map { it.nombre })
         assertEquals(listOf("Piloto"), t[0].capitulos.map { it.nombre })
@@ -45,10 +45,10 @@ class SeriesTest {
 
     @Test fun `tambien entiende capitulos como lista de listas`() {
         servidor.responder = { 200 to """{"episodes":[[{"id":"1","episode_num":1,"title":"Uno"}],[{"id":"2","episode_num":1,"title":"Dos"}]]}""" }
-        val t = Proveedor(Credenciales.desde(servidor.url, "a", "b")).temporadas(serie)
+        val t = Proveedor(Credenciales.desde(servidor.url, "a", "b")).detalle(serie).temporadas
         assertEquals(listOf(1, 2), t.map { it.numero })
         servidor.responder = { 200 to """{"episodes":[]}""" }
-        assertEquals(emptyList<Any>(), Proveedor(Credenciales.desde(servidor.url, "a", "b")).temporadas(serie))
+        assertEquals(emptyList<Any>(), Proveedor(Credenciales.desde(servidor.url, "a", "b")).detalle(serie).temporadas)
     }
 
     @Test fun `limpia nombres de capitulo`() {

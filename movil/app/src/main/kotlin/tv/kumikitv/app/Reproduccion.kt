@@ -39,9 +39,23 @@ import tv.kumikitv.app.ui.Transmision
 /**
  * Lo que se está viendo, aparte de la pantalla del reproductor: así, al salir de ella,
  * lo que va en la TV sigue, y una serie avanza de capítulo sin cortar la transmisión.
+ *
+ * Hay dos: una para películas y series, que puede pasar a la TV, y otra para canales, que siempre
+ * se ve en el celular ([conTv] en falso). Así, abrir un canal no interrumpe la película de la TV.
  */
 @OptIn(UnstableApi::class)
-class Reproduccion(private val app: Application) {
+class Reproduccion(private val app: Application, private val conTv: Boolean, private val escucha: Escucha) {
+    interface Escucha {
+        /** Cada pocos segundos, al pausar, al cambiar de capítulo y al salir. Tiempos en milisegundos. */
+        fun alAvanzar(elemento: Elemento, posicion: Long, duracion: Long, siguiente: Elemento?) = Unit
+        /** Empezó a verse de verdad (no solo se pidió). */
+        fun alSonar(elemento: Elemento) = Unit
+        /** Terminó lo último de la fila. */
+        fun alTerminar() = Unit
+        /** Datos completos de algo que la TV ya estaba reproduciendo cuando se abrió la app. */
+        fun buscar(clave: String): Elemento? = null
+    }
+
     var jugador by mutableStateOf<Player?>(null)
         private set
     private var local: ExoPlayer? = null
@@ -95,6 +109,24 @@ class Reproduccion(private val app: Application) {
             if (!tracks.isEmpty) datos = describir(tracks)
         }
 
+        // Al cambiar de capítulo llega antes que onMediaItemTransition: aquí aún se sabe dónde iba el anterior.
+        override fun onPositionDiscontinuity(antes: Player.PositionInfo, ahora: Player.PositionInfo, razon: Int) {
+            val anterior = antes.mediaItem?.mediaId ?: return
+            if (anterior == ahora.mediaItem?.mediaId) return
+            val e = porId[anterior] ?: return
+            val fin = razon == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+            escucha.alAvanzar(e, if (fin) maxOf(antes.positionMs, duracion) else antes.positionMs, duracion, siguienteDe(e))
+            duracion = 0
+        }
+
+        override fun onPlaybackStateChanged(estado: Int) {
+            if (estado != Player.STATE_ENDED) return
+            val p = jugador ?: return
+            actual?.let { escucha.alAvanzar(it, maxOf(p.currentPosition, duracion), duracion, siguienteDe(it)) }
+            // Un canal que se corta no «termina»: se queda en pantalla como siempre.
+            if (actual?.tipo != Tipo.VIVO && !p.hasNextMediaItem()) principal.post { escucha.alTerminar() }
+        }
+
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             actual = item?.mediaId?.let(porId::get) ?: item?.let(::desdeItem) ?: actual
             datos = SIN_DATOS
@@ -104,6 +136,11 @@ class Reproduccion(private val app: Application) {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             reproduciendo = isPlaying
+            principal.removeCallbacks(reloj)
+            if (isPlaying) {
+                actual?.let(escucha::alSonar)
+                principal.postDelayed(reloj, CADA_MS)
+            } else anotar()
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -123,6 +160,30 @@ class Reproduccion(private val app: Application) {
             }
         }
     }
+
+    private val principal = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Última duración conocida de lo que se ve: al cambiar de capítulo el reproductor ya la olvidó. */
+    private var duracion = 0L
+
+    private val reloj = object : Runnable {
+        override fun run() {
+            anotar()
+            principal.postDelayed(this, CADA_MS)
+        }
+    }
+
+    /** Guarda por dónde va. */
+    private fun anotar() {
+        val p = jugador ?: return
+        val e = actual ?: return
+        if (e.tipo == Tipo.VIVO || p.currentMediaItem?.mediaId != e.clave) return
+        p.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { duracion = it }
+        escucha.alAvanzar(e, p.currentPosition, duracion, siguienteDe(e))
+    }
+
+    private fun siguienteDe(e: Elemento): Elemento? =
+        cola.indexOfFirst { it.clave == e.clave }.takeIf { it >= 0 }?.let { cola.getOrNull(it + 1) }
 
     private var vigilado: com.google.android.gms.cast.framework.media.RemoteMediaClient? = null
 
@@ -159,14 +220,12 @@ class Reproduccion(private val app: Application) {
 
     init {
         // La TV pudo seguir con algo de kumikiTV aunque la app se haya cerrado: al reconectar se retoma el control.
-        Transmision.alConectar(app) { reconectar() }
+        if (conTv) Transmision.alConectar(app) { reconectar() }
     }
-
-    private val principal = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Al conectar, la TV tarda unos segundos en decir qué reproduce: se pregunta hasta por 10 s. */
     fun reconectar(intentos: Int = 20) {
-        if (jugador != null) return
+        if (!conTv || jugador != null) return
         if (Transmision.tvConVideo(app)) {
             crear()
         } else if (intentos > 0) {
@@ -176,6 +235,7 @@ class Reproduccion(private val app: Application) {
 
     /** Lo mínimo para mostrar y controlar algo que se empezó en otra sesión de la app. */
     private fun desdeItem(item: MediaItem): Elemento? {
+        escucha.buscar(item.mediaId)?.let { return it }
         val partes = item.mediaId.split(":", limit = 2).takeIf { it.size == 2 } ?: return null
         val tipo = Tipo.entries.firstOrNull { it.ruta == partes[0] } ?: return null
         val episodio = partes[1].startsWith("e")
@@ -194,25 +254,36 @@ class Reproduccion(private val app: Application) {
         haySiguiente = jugador?.hasNextMediaItem() == true
     }
 
-    /** Empieza [lista] en [inicio]. Si ya se está transmitiendo, va directo a la TV. */
-    fun reproducir(lista: List<Elemento>, inicio: Int, origen: Proveedor, formatoVivo: String) {
+    /** Empieza [lista] en [inicio], a los [desde] milisegundos. Si ya se está transmitiendo, va directo a la TV. */
+    fun reproducir(lista: List<Elemento>, inicio: Int, origen: Proveedor, formatoVivo: String, desde: Long = 0) {
+        anotar()
         proveedor = origen
+        duracion = 0
         val p = jugador ?: crear()
         val elegido = lista[inicio]
         formatosVivo = listOf(formatoVivo, "ts", "m3u8").distinct()
         intentoVivo = 0
         fallo = null
         datos = SIN_DATOS
-        porId = lista.associateBy(::clave)
+        porId = lista.associateBy { it.clave }
         // Chromecast rechaza en silencio los mensajes grandes (~64 KB): se mandan pocos capítulos
         // y se agregan más conforme avanza.
         cola = lista.drop(inicio)
         cargados = minOf(cola.size, VENTANA)
         val items = cola.take(cargados).mapNotNull(::itemDe)
         actual = elegido
-        p.setMediaItems(items, 0, C.TIME_UNSET)
+        p.setMediaItems(items, 0, if (desde > 0) desde else C.TIME_UNSET)
         p.prepare()
         p.playWhenReady = true
+        actualizar()
+    }
+
+    /** Agrega a la fila los capítulos que siguen, sin interrumpir el que ya se está viendo. */
+    fun continuarCon(siguientes: List<Elemento>) {
+        if (jugador == null || siguientes.isEmpty()) return
+        porId = porId + siguientes.associateBy { it.clave }
+        cola = cola + siguientes
+        completar()
         actualizar()
     }
 
@@ -246,6 +317,8 @@ class Reproduccion(private val app: Application) {
     }
 
     fun liberar() {
+        anotar()
+        principal.removeCallbacks(reloj)
         jugador?.let {
             it.removeListener(oyente)
             it.release()
@@ -261,6 +334,7 @@ class Reproduccion(private val app: Application) {
         porId = emptyMap()
         cola = emptyList()
         cargados = 0
+        duracion = 0
     }
 
     private fun crear(): Player {
@@ -284,7 +358,7 @@ class Reproduccion(private val app: Application) {
             .setSeekForwardIncrementMs(10_000)
             .build()
         // Con servicios de Google pasa solo del celular a la TV y de regreso, en el mismo punto.
-        val p: Player = if (Transmision.disponible(app)) CastPlayer.Builder(app)
+        val p: Player = if (conTv && Transmision.disponible(app)) CastPlayer.Builder(app)
             .setLocalPlayer(exo)
             .setRemotePlayer(RemoteCastPlayer.Builder(app).setMediaItemConverter(ParaLaTv()).build())
             .build() else exo
@@ -302,7 +376,7 @@ class Reproduccion(private val app: Application) {
             null
         } ?: return null
         return MediaItem.Builder()
-            .setMediaId(clave(e))
+            .setMediaId(e.clave)
             .setUri(direccion)
             .setMimeType(tipoMime(extension))
             .setMediaMetadata(
@@ -318,10 +392,9 @@ class Reproduccion(private val app: Application) {
     companion object {
         const val SIN_DATOS = "Todavía sin datos del video."
         const val VENTANA = 5
+        private const val CADA_MS = 5_000L
         const val NO_VIVO_EN_TV = "Los canales en vivo todavía no se pueden ver en la TV: el servidor no lo permite. " +
             "Las películas y las series sí."
-
-        fun clave(e: Elemento) = "${e.tipo.ruta}:${if (e.episodio) "e" else ""}${e.id}"
 
         // La TV necesita saber el formato; si no se conoce, se prueba como MP4.
         fun tipoMime(extension: String): String = when (extension.lowercase()) {

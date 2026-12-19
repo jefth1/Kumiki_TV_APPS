@@ -10,7 +10,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
-import java.security.MessageDigest
 
 class Guardado(val elementos: List<Elemento>, val nombres: Map<String, String>, val fecha: Long)
 
@@ -19,9 +18,7 @@ class Guardado(val elementos: List<Elemento>, val nombres: Map<String, String>, 
  * Solo guarda nombres e imágenes: nunca credenciales ni direcciones de video.
  */
 class CacheCatalogo(private val carpeta: File, credenciales: Credenciales) {
-    private val cuenta = MessageDigest.getInstance("SHA-256")
-        .digest("${credenciales.servidor}\n${credenciales.usuario}".toByteArray())
-        .joinToString("") { "%02x".format(it) }.take(16)
+    private val cuenta = credenciales.huella
 
     private fun archivo(tipo: Tipo) = File(carpeta, "$PREFIJO$cuenta-${tipo.ruta}.json")
 
@@ -37,6 +34,7 @@ class CacheCatalogo(private val carpeta: File, credenciales: Credenciales) {
                 Elemento(
                     tipo, t(0), t(1), t(2), t(3), imagen = t(4), sinopsis = t(5), genero = t(6), estreno = t(7),
                     categorias = c[8].jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet(),
+                    calificacion = t(9).toFloatOrNull(), agregado = t(10).toLongOrNull() ?: 0, adultos = t(11) == "1",
                 )
             }
             Guardado(elementos, nombres, raiz["fecha"]!!.jsonPrimitive.longOrNull ?: 0)
@@ -50,7 +48,9 @@ class CacheCatalogo(private val carpeta: File, credenciales: Credenciales) {
             JsonArray(
                 listOf(e.id, e.nombre, e.numero, e.extension, e.imagen, e.sinopsis, e.genero, e.estreno)
                     .map(::JsonPrimitive)
-                    .plusElement(JsonArray(e.categorias.map(::JsonPrimitive))),
+                    .plusElement(JsonArray(e.categorias.map(::JsonPrimitive)))
+                    .plus(listOf(e.calificacion?.toString().orEmpty(), e.agregado.toString(), if (e.adultos) "1" else "")
+                        .map(::JsonPrimitive)),
             )
         })
         val raiz = JsonObject(mapOf(
@@ -71,7 +71,7 @@ class CacheCatalogo(private val carpeta: File, credenciales: Credenciales) {
 
     companion object {
         private const val PREFIJO = "catalogo-"
-        private const val VERSION = 1L
+        private const val VERSION = 2L
 
         fun borrarTodo(carpeta: File) {
             carpeta.listFiles { f -> f.name.startsWith(PREFIJO) }?.forEach { it.delete() }

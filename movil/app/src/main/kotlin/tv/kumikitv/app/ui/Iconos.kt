@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 
 // Trazos de la web sobre la misma cuadrícula de 24 unidades.
 internal enum class Simbolo(trazo: String) {
+    Casa("M3 11.5 12 4l9 7.5M5.5 9.5V19q0 1 1 1h11q1 0 1-1V9.5M10 20v-5.5h4V20"),
     Tv("M3 6h18q1 0 1 1v11q0 1-1 1H3q-1 0-1-1V7q0-1 1-1ZM8 2l4 4 4-4M8 22h8"),
     Cine("M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9l-1-4 18-3 1 4ZM7 4l3 4m4-5 3 4"),
     Series("M4 9H20Q22 9 22 11V19Q22 21 20 21H4Q2 21 2 19V11Q2 9 4 9ZM5 6H19M8 3H16M10.5 12.5L14.5 15L10.5 17.5Z"),

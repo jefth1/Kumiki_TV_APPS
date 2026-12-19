@@ -11,26 +11,32 @@ class ServidorFalso : AutoCloseable {
     val url = "http://127.0.0.1:${socket.localPort}"
     val pedidos = CopyOnWriteArrayList<String>()
 
+    /** Imágenes, si la prueba las necesita; null para responder con [responder]. */
+    @Volatile var imagen: (String) -> ByteArray? = { null }
     @Volatile var responder: (String) -> Pair<Int, String> = { 200 to "{}" }
 
     init {
         thread(isDaemon = true) {
             while (!socket.isClosed) {
                 val cliente = try { socket.accept() } catch (_: java.io.IOException) { break }
-                cliente.use {
-                    val entrada = it.getInputStream().bufferedReader()
-                    val ruta = entrada.readLine()?.split(" ")?.getOrNull(1) ?: return@use
-                    while (!entrada.readLine().isNullOrEmpty()) Unit
-                    pedidos += ruta
-                    val (codigo, cuerpo) = responder(ruta)
-                    val bytes = cuerpo.toByteArray()
-                    it.getOutputStream().run {
-                        write("HTTP/1.1 $codigo X\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                        write(bytes)
-                        flush()
-                    }
-                }
+                // Cada petición en su hilo: una carátula cancelada a medias no detiene a las demás.
+                thread(isDaemon = true) { try { atender(cliente) } catch (_: java.io.IOException) { } }
             }
+        }
+    }
+
+    private fun atender(cliente: java.net.Socket) = cliente.use {
+        val entrada = it.getInputStream().bufferedReader()
+        val ruta = entrada.readLine()?.split(" ")?.getOrNull(1) ?: return@use
+        while (!entrada.readLine().isNullOrEmpty()) Unit
+        pedidos += ruta
+        val foto = imagen(ruta)
+        val (codigo, cuerpo) = if (foto != null) 200 to "" else responder(ruta)
+        val bytes = foto ?: cuerpo.toByteArray()
+        it.getOutputStream().run {
+            write("HTTP/1.1 $codigo X\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write(bytes)
+            flush()
         }
     }
 

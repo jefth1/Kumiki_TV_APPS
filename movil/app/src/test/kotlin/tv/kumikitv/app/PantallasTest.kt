@@ -2,7 +2,10 @@ package tv.kumikitv.app
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -50,6 +53,12 @@ class PantallasTest {
         app.onNodeWithText("Entrar de todos modos").performScrollTo().performClick()
     }
 
+    /** Toca una sección del menú (el título de la cabecera puede repetir el mismo texto). */
+    private fun seccion(nombre: String) {
+        esperar("Inicio")
+        app.onNode(hasText(nombre) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+    }
+
     @Test fun `filtra cada seccion por categoria y combina con busqueda`() {
         val categorias = (1..10).joinToString(",", "[", "]") {
             """{"category_id":$it,"category_name":"Grupo $it"}"""
@@ -68,6 +77,7 @@ class PantallasTest {
         }
         esperar("Entra a kumikiTV")
         entrar()
+        seccion("TV en vivo")
         esperar("Categorías")
         if (app.onAllNodes(hasText("Entendido")).fetchSemanticsNodes().isNotEmpty()) {
             app.onNodeWithText("Entendido").performClick()
@@ -88,11 +98,11 @@ class PantallasTest {
         esperar("No hay resultados")
         app.onNodeWithText("Borrar").performClick()
         esperar("Título 2")
-        app.onNodeWithText("Películas").performClick()
+        seccion("Películas y series")
         filtrar(3)
         app.onNodeWithText("Series").performClick()
         filtrar(4)
-        app.onNodeWithText("TV en vivo").performClick()
+        seccion("TV en vivo")
         esperar("Grupo 2")
         app.onNodeWithText("Título 2").assertExists()
         app.onNodeWithText("Grupo 2").performClick()
@@ -112,6 +122,7 @@ class PantallasTest {
         esperar("Entra a kumikiTV")
         captura("1-entrar")
         entrar()
+        seccion("TV en vivo")
         esperar("Canal Uno")
         app.onAllNodes(hasText("Entendido")).fetchSemanticsNodes().firstOrNull()?.let {
             app.onNodeWithText("Entendido").performClick()
@@ -121,7 +132,7 @@ class PantallasTest {
         app.waitUntilDoesNotExist(hasText("Canal Uno"), 15_000)
         app.onNodeWithText("Fútbol México").assertExists()
         app.onNodeWithText("Borrar").performClick()
-        app.onNodeWithText("Películas").performClick()
+        seccion("Películas y series")
         esperar("Película de prueba")
         captura("4-peliculas")
     }
@@ -140,8 +151,10 @@ class PantallasTest {
         }
         esperar("Entra a kumikiTV")
         entrar()
+        seccion("TV en vivo")
         esperar("Canal Uno")
         app.onNodeWithText("Buscar canal").performTextInput("uno")
+        seccion("Películas y series")
         app.onNodeWithText("Series").performClick()
         esperar("Horizonte")
         app.onAllNodes(hasText("Entendido")).fetchSemanticsNodes().firstOrNull()?.let {
@@ -154,7 +167,7 @@ class PantallasTest {
         esperar("Una noche junto al lago.")
         captura("8-ficha")
         app.onNodeWithText("Volver").performClick()
-        app.onNodeWithText("TV en vivo").performClick()
+        seccion("TV en vivo")
         esperar("Canal Uno")
         assertTrue(servidor.pedidos.none { it.startsWith("/series/") })
     }
@@ -169,6 +182,7 @@ class PantallasTest {
         }
         esperar("Entra a kumikiTV")
         entrar()
+        seccion("TV en vivo")
         esperar("Canal Uno")
         app.onNodeWithText("Canal Uno").performClick()
         val limite = System.currentTimeMillis() + 60_000

@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -35,7 +36,8 @@ fun App(modelo: Modelo) {
     }
     Surface(Modifier.fillMaxSize(), color = Tinta.fondo) {
         // Con el video abierto el catálogo queda debajo, quieto: no se anima lo que no se ve.
-        CompositionLocalProvider(LocalAnimar provides (modelo.viendo == null)) {
+        CompositionLocalProvider(LocalAnimar provides (modelo.viendo == null && modelo.detalle == null && modelo.trailer == null)) {
+        Box(Modifier.fillMaxSize().tapado(modelo.viendo != null || modelo.detalle != null || modelo.trailer != null)) {
         AnimatedContent(
             targetState = if (iniciar) Pantalla.Cargando else modelo.pantalla,
             contentKey = { it::class },
@@ -58,16 +60,24 @@ fun App(modelo: Modelo) {
                     Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)
                     TextButton(onClick = modelo::salir) { Text("Entrar con otra cuenta") }
                 }
-                Pantalla.Catalogo -> Catalogo(modelo)
+                Pantalla.Catalogo -> Principal(modelo)
             }
         }
         }
+        }
+        if (modelo.pantalla == Pantalla.Catalogo) modelo.detalle?.let {
+            Box(Modifier.fillMaxSize().tapado(modelo.viendo != null || modelo.trailer != null)) { PantallaFicha(modelo, it) }
+        }
+        modelo.trailer?.let { PantallaTrailer(modelo, it) }
         modelo.viendo?.let { elemento ->
             BackHandler(onBack = modelo::cerrarVideo)
             Reproductor(modelo, elemento)
         }
     }
 }
+
+/** Lo que queda debajo de otra pantalla sigue vivo, pero el lector de pantalla no lo anuncia. */
+private fun Modifier.tapado(si: Boolean) = if (si) clearAndSetSemantics {} else this
 
 @Composable
 internal fun Centro(contenido: @Composable () -> Unit) = Column(

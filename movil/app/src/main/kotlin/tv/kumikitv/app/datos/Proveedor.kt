@@ -17,6 +17,7 @@ import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.TimeZone
 
 /** Error con un mensaje que se puede mostrar tal cual al cliente. */
@@ -28,6 +29,12 @@ class AccesoRechazado(mensaje: String) : ErrorProveedor(mensaje)
 // No es data class a propósito: así un toString() nunca muestra la contraseña.
 class Credenciales(val servidor: String, val usuario: String, val clave: String) {
     val sinCifrar get() = servidor.startsWith("http://")
+
+    /** Para separar lo guardado de cada cuenta sin escribir su servidor ni su usuario. */
+    val huella: String by lazy {
+        MessageDigest.getInstance("SHA-256").digest("$servidor\n$usuario".toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(16)
+    }
 
     companion object {
         /**
@@ -96,8 +103,19 @@ data class Elemento(
     val temporada: Int = 0,
     val capitulo: Int = 0,
     val duracion: String = "",
+    /** Solo en capítulos: para volver a la ficha de su serie. */
+    val serieId: String = "",
+    val serieImagen: String = "",
+    /** De 0 a 10; null si el proveedor no la manda. */
+    val calificacion: Float? = null,
+    /** Segundos desde 1970 en que el proveedor lo agregó; 0 si no lo dice. */
+    val agregado: Long = 0,
+    val adultos: Boolean = false,
 ) {
     val paraBuscar: String = normalizar(nombre)
+
+    /** Distingue entre canal, película, serie y capítulo aunque compartan número. */
+    val clave: String get() = "${tipo.ruta}:${if (episodio) "e" else ""}$id"
 
     /** «Serie · T1 E3» en capítulos; el nombre tal cual en lo demás. */
     val tituloCompleto: String
@@ -105,6 +123,39 @@ data class Elemento(
 }
 
 data class Temporada(val numero: Int, val nombre: String, val capitulos: List<Elemento>)
+
+/** Lo que se sabe de una película o serie para decidir si verla. Lo que falte queda vacío. */
+data class Ficha(
+    val sinopsis: String = "",
+    val genero: String = "",
+    /** Año de estreno. */
+    val estreno: String = "",
+    val duracion: String = "",
+    /** De 0 a 10. */
+    val calificacion: Float? = null,
+    val reparto: String = "",
+    val direccion: String = "",
+    val pais: String = "",
+    /** Edad recomendada tal como la manda el proveedor: «PG-13», «16+»… */
+    val clasificacion: String = "",
+    val imagen: String = "",
+    /** Imagen horizontal de fondo. */
+    val fondo: String = "",
+    /** Identificador del video en YouTube. */
+    val trailer: String = "",
+) {
+    /** Completa lo que no vino en la ficha con lo que ya se sabía por el catálogo. */
+    fun con(e: Elemento) = copy(
+        sinopsis = sinopsis.ifEmpty { e.sinopsis }, genero = genero.ifEmpty { e.genero },
+        estreno = estreno.ifEmpty { e.estreno }, calificacion = calificacion ?: e.calificacion,
+        imagen = imagen.ifEmpty { e.imagen },
+    )
+}
+
+/** Una serie completa: su ficha y sus capítulos. Una película no tiene temporadas. */
+data class Detalle(val ficha: Ficha, val temporadas: List<Temporada> = emptyList()) {
+    val capitulos get() = temporadas.flatMap { it.capitulos }
+}
 
 data class Cuenta(
     val formatos: List<String>,
@@ -220,16 +271,56 @@ class Proveedor(val credenciales: Credenciales) {
                         (valor as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
                     }
                 },
-                estreno = if (tipo == Tipo.SERIE) fila.texto("releaseDate").take(4).takeIf(::esNumero).orEmpty() else "",
+                estreno = if (tipo == Tipo.SERIE) fila.anio() else "",
+                calificacion = if (tipo == Tipo.VIVO) null else fila.calificacion(),
+                agregado = if (tipo == Tipo.VIVO) 0 else
+                    fila.texto(if (tipo == Tipo.SERIE) "last_modified" else "added").toLongOrNull() ?: 0,
+                adultos = fila.texto("is_adult") == "1",
             )
         }.distinctBy { it.id }.toList()
     }
 
-    /** Temporadas y capítulos de una serie, en orden. */
-    fun temporadas(serie: Elemento): List<Temporada> {
-        if (serie.tipo != Tipo.SERIE || serie.episodio || !esNumero(serie.id)) return emptyList()
+    /** Descripción, calificación, reparto y tráiler; en series, también temporadas y capítulos en orden. */
+    fun detalle(elemento: Elemento): Detalle = when {
+        elemento.episodio || !esNumero(elemento.id) -> Detalle(Ficha())
+        elemento.tipo == Tipo.PELICULA -> {
+            val raiz = pedir("get_vod_info&vod_id=${elemento.id}") as? JsonObject
+                ?: throw ErrorProveedor("El proveedor no entregó los datos de esta película.")
+            // Sin datos, muchos proveedores mandan «info» como lista vacía.
+            Detalle(ficha(raiz["info"] as? JsonObject).con(elemento))
+        }
+        elemento.tipo == Tipo.SERIE -> detalleSerie(elemento)
+        else -> Detalle(Ficha())
+    }
+
+    private fun ficha(info: JsonObject?): Ficha {
+        if (info == null) return Ficha()
+        fun primero(vararg campos: String) =
+            campos.firstNotNullOfOrNull { c -> info.texto(c).takeIf { it.isNotEmpty() && it.lowercase() !in VACIOS } }.orEmpty()
+        return Ficha(
+            sinopsis = primero("plot", "description"),
+            genero = primero("genre"),
+            estreno = info.anio(),
+            duracion = duracionLegible(info),
+            calificacion = info.calificacion(),
+            reparto = primero("cast", "actors"),
+            direccion = primero("director"),
+            pais = primero("country"),
+            clasificacion = primero("mpaa_rating", "age"),
+            imagen = direccionWeb(primero("cover_big", "movie_image", "cover")),
+            fondo = direccionWeb((info["backdrop_path"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
+                ?: info.texto("backdrop_path")),
+            trailer = idYoutube(info.texto("youtube_trailer")),
+        )
+    }
+
+    private fun detalleSerie(serie: Elemento): Detalle {
         val raiz = pedir("get_series_info&series_id=${serie.id}") as? JsonObject
             ?: throw ErrorProveedor("El proveedor no entregó los capítulos de esta serie.")
+        return Detalle(ficha(raiz["info"] as? JsonObject).con(serie), temporadas(raiz, serie))
+    }
+
+    private fun temporadas(raiz: JsonObject, serie: Elemento): List<Temporada> {
         val nombres = (raiz["seasons"] as? JsonArray).orEmpty().mapNotNull { t ->
             (t as? JsonObject)?.let { o -> o.texto("season_number").toIntOrNull()?.let { it to o.texto("name") } }
         }.toMap()
@@ -254,6 +345,7 @@ class Proveedor(val credenciales: Credenciales) {
                     sinopsis = info?.texto("plot").orEmpty(),
                     episodio = true, serie = sinAnio(serie.nombre), temporada = temporada, capitulo = numero,
                     duracion = info?.let { duracionLegible(it) }.orEmpty(),
+                    serieId = serie.id, serieImagen = serie.imagen,
                 )
             }.sortedBy { it.capitulo }
             val numero = capitulos.firstOrNull()?.temporada ?: clave.toIntOrNull() ?: 0
@@ -319,7 +411,12 @@ class Proveedor(val credenciales: Credenciales) {
         const val AGENTE = "kumikiTV/1.0"
         private val FORMATO = Regex("[a-zA-Z0-9]{1,8}")
 
+        private val VACIOS = setOf("null", "n/a", "none", "0")
+
         private fun esNumero(id: String) = id.isNotEmpty() && id.all { it in '0'..'9' }
+
+        private fun direccionWeb(texto: String) =
+            texto.takeIf { it.length <= 4096 && (it.startsWith("https://") || it.startsWith("http://")) }.orEmpty()
 
         internal fun codificar(texto: String): String =
             URLEncoder.encode(texto, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
@@ -345,9 +442,10 @@ private val MARCA_CAPITULO = Regex("(?i)(?:^|.*?[\\s\\-–—|:.(\\[])(?:S\\d{1,
 internal fun sinAnio(nombre: String) = nombre.replace(Regex("\\s*\\((?:19|20)\\d{2}\\)\\s*$"), "").trim().ifEmpty { nombre }
 
 private fun duracionLegible(info: JsonObject): String {
-    val segundos = info.texto("duration_secs").toIntOrNull()
+    val segundos = info.texto("duration_secs").toIntOrNull()?.takeIf { it > 0 }
         ?: info.texto("duration").split(":").mapNotNull { it.toIntOrNull() }
             .takeIf { it.size == 3 }?.let { (h, m, s) -> h * 3600 + m * 60 + s }
+        ?: info.texto("episode_run_time").toIntOrNull()?.takeIf { it in 1..600 }?.let { it * 60 }
         ?: return ""
     val minutos = (segundos + 30) / 60
     return when {
@@ -356,6 +454,26 @@ private fun duracionLegible(info: JsonObject): String {
         minutos % 60 == 0 -> "${minutos / 60} h"
         else -> "${minutos / 60} h ${minutos % 60} min"
     }
+}
+
+private val ID_YOUTUBE = Regex("[A-Za-z0-9_-]{11}")
+private val ENLACE_YOUTUBE = Regex("(?:v=|youtu\\.be/|/embed/|/shorts/|/v/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
+
+/** El proveedor puede mandar solo el identificador o el enlace completo. */
+internal fun idYoutube(texto: String): String =
+    texto.trim().let { if (ID_YOUTUBE.matches(it)) it else ENLACE_YOUTUBE.find(it)?.groupValues?.get(1).orEmpty() }
+
+private val ANIO = Regex("(?:19|20)\\d{2}")
+
+/** El año de estreno; según el proveedor el campo se llama distinto y la fecha viene en otro orden. */
+private fun JsonObject.anio(): String =
+    listOf("releaseDate", "release_date", "releasedate", "year").firstNotNullOfOrNull { ANIO.find(texto(it))?.value }.orEmpty()
+
+/** Siempre de 0 a 10. Un cero significa «sin calificar», no «pésima». */
+private fun JsonObject.calificacion(): Float? {
+    fun numero(campo: String) = texto(campo).replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }
+    val directa = numero("rating")?.let { if (it > 10f) it / 10f else it }?.takeIf { it <= 10f }
+    return directa ?: numero("rating_5based")?.takeIf { it <= 5f }?.let { it * 2 }
 }
 
 /** Los proveedores mezclan números y textos en el mismo campo. */

@@ -31,7 +31,17 @@ import com.google.android.gms.common.GoogleApiAvailability
  * En aparatos sin ellos (muchas cajas de TV) el botón simplemente no aparece.
  */
 internal object Transmision {
+    /**
+     * Los canales en vivo no se ven en el Chromecast: el servidor del proveedor no manda los permisos
+     * (CORS) que pide la TV. Cuando los tenga, con poner esto en verdadero vuelve el botón en los canales.
+     */
+    const val CANALES_EN_TV = false
+
     private var disponible: Boolean? = null
+
+    /** Nombre de la TV conectada, aunque todavía no se haya puesto nada; null si no hay. */
+    var tv by mutableStateOf<String?>(null)
+        private set
 
     fun disponible(contexto: Context): Boolean = disponible ?: try {
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(contexto) == ConnectionResult.SUCCESS &&
@@ -62,7 +72,9 @@ internal object Transmision {
     fun alConectar(contexto: Context, accion: () -> Unit) {
         if (!disponible(contexto)) return
         contexto(contexto)?.addCastStateListener { estado ->
-            if (estado == com.google.android.gms.cast.framework.CastState.CONNECTED) accion()
+            val conectada = estado == com.google.android.gms.cast.framework.CastState.CONNECTED
+            tv = if (conectada) nombreTv(contexto) ?: "la TV" else null
+            if (conectada) accion()
         }
     }
 
@@ -89,7 +101,7 @@ internal object Transmision {
 
 /** Botón del reproductor: abre la lista de TVs con el mismo estilo de la app. */
 @Composable
-internal fun BotonTransmitir(conectado: Boolean, bloqueo: String? = null) {
+internal fun BotonTransmitir(conectado: Boolean) {
     var abierto by remember { mutableStateOf(false) }
     val contexto = LocalContext.current
     // Mientras el botón está a la vista se sigue buscando TVs: si la búsqueda se apaga,
@@ -108,14 +120,14 @@ internal fun BotonTransmitir(conectado: Boolean, bloqueo: String? = null) {
             Icono(Simbolo.Transmitir, Modifier.size(23.dp), if (conectado) Tinta.lila else Tinta.papel)
         }
     }
-    if (abierto) PanelTelevisores(if (conectado) null else bloqueo) { abierto = false }
+    if (abierto) PanelTelevisores { abierto = false }
 }
 
 private val numeroDeSerie = Regex("^[0-9A-F]{12,}$")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PanelTelevisores(bloqueo: String? = null, cerrar: () -> Unit) {
+internal fun PanelTelevisores(cerrar: () -> Unit) {
     val contexto = LocalContext.current
     val selector = remember { Transmision.selector(contexto) } ?: return
     val router = remember { MediaRouter.getInstance(contexto) }
@@ -158,12 +170,7 @@ internal fun PanelTelevisores(bloqueo: String? = null, cerrar: () -> Unit) {
                     Icono(Simbolo.Cerrar, Modifier.size(22.dp))
                 }
             }
-            if (bloqueo != null) {
-                Text(bloqueo, Modifier.padding(vertical = 14.dp), color = Tinta.suave,
-                    style = MaterialTheme.typography.bodyLarge)
-                Text("Puedes seguir viendo el canal aquí en el celular.", color = Tinta.suave,
-                    style = MaterialTheme.typography.bodySmall)
-            } else if (rutas.isEmpty()) {
+            if (rutas.isEmpty()) {
                 Row(Modifier.padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)

@@ -58,7 +58,8 @@ class CapitulosTest {
         app.onNodeWithText("Usuario").performTextInput("ana")
         app.onNodeWithText("Contraseña").performTextInput("secreta")
         app.onNodeWithText("Entrar de todos modos").performScrollTo().performClick()
-        esperar("Canal Uno")
+        esperar("Ver películas y series")
+        app.onNodeWithText("Ver películas y series").performClick()
         app.onNodeWithText("Series").performClick()
         esperar("Horizonte")
         app.onNodeWithText("Horizonte").performClick()
@@ -73,6 +74,9 @@ class CapitulosTest {
         esperarVideo("Este capítulo no está disponible")
         // Último de la fila: ya no hay siguiente.
         check(app.onAllNodes(hasText("Siguiente capítulo")).fetchSemanticsNodes().isEmpty())
+        // Al salir del video se vuelve a la ficha de la serie, y de ahí al catálogo.
+        app.onNodeWithText("Volver").performClick()
+        esperar("Temporada 2")
         app.onNodeWithText("Volver").performClick()
         esperar("Buscar serie")
     }
@@ -94,7 +98,8 @@ class CapitulosTest {
         app.onNodeWithText("Usuario").performTextInput("ana")
         app.onNodeWithText("Contraseña").performTextInput("secreta")
         app.onNodeWithText("Entrar de todos modos").performScrollTo().performClick()
-        esperar("Canal Uno")
+        esperar("Ver películas y series")
+        app.onNodeWithText("Ver películas y series").performClick()
         app.onNodeWithText("Series").performClick()
         esperar("Larga")
         app.onNodeWithText("Larga").performClick()

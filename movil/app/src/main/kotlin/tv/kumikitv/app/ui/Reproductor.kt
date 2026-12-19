@@ -35,14 +35,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import tv.kumikitv.app.Modelo
-import tv.kumikitv.app.Reproduccion
 import tv.kumikitv.app.datos.Elemento
 import tv.kumikitv.app.datos.Tipo
 
 @OptIn(UnstableApi::class)
 @Composable
 fun Reproductor(modelo: Modelo, inicial: Elemento) {
-    val r = modelo.reproduccion
+    val r = modelo.reproductorDe(inicial)
     val reproductor = r.jugador ?: return
     val elemento = r.actual ?: inicial
     val contexto = LocalContext.current
@@ -128,10 +127,7 @@ fun Reproductor(modelo: Modelo, inicial: Elemento) {
                             Icono(Simbolo.Play, Modifier.padding(start = 6.dp).size(13.dp))
                         }
                     }
-                    if (puedeTransmitir) BotonTransmitir(
-                        conectado = enTv != null,
-                        bloqueo = if (elemento.tipo == Tipo.VIVO) Reproduccion.NO_VIVO_EN_TV else null,
-                    )
+                    if (puedeTransmitir && (!vivo || Transmision.CANALES_EN_TV)) BotonTransmitir(conectado = enTv != null)
                     TextButton(onClick = { verDatos = !verDatos }) { Text("Datos") }
                 }
                 enTv?.let { tv ->
@@ -171,7 +167,7 @@ fun Reproductor(modelo: Modelo, inicial: Elemento) {
 
 /** Horizontal y sin barras del sistema mientras se ve el video; al salir todo vuelve a como estaba. */
 @Composable
-private fun PantallaCompleta() {
+internal fun PantallaCompleta() {
     val actividad = LocalContext.current as? Activity ?: return
     DisposableEffect(actividad) {
         val barras = WindowCompat.getInsetsController(actividad.window, actividad.window.decorView)

@@ -62,7 +62,7 @@ class PerfilTest {
         app.onNodeWithText("Usuario").performTextInput("ana")
         app.onNodeWithText("Contraseña").performTextInput("secreta")
         app.onNodeWithText("Entrar de todos modos").performScrollTo().performClick()
-        esperar("Canal Uno")
+        esperar("Ver TV en vivo")
     }
 
     @Test fun `el perfil muestra los dias, el servicio y la version`() {

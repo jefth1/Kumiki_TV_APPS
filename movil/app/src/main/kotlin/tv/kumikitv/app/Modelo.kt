@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -13,15 +14,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tv.kumikitv.app.datos.AccesoRechazado
+import tv.kumikitv.app.datos.ArchivoHistorial
+import tv.kumikitv.app.datos.Avance
 import tv.kumikitv.app.datos.CacheCatalogo
 import tv.kumikitv.app.datos.Credenciales
 import tv.kumikitv.app.datos.Cuenta
+import tv.kumikitv.app.datos.Detalle
 import tv.kumikitv.app.datos.Elemento
 import tv.kumikitv.app.datos.ErrorProveedor
+import tv.kumikitv.app.datos.Historial
 import tv.kumikitv.app.datos.Proveedor
 import tv.kumikitv.app.datos.Sesion
-import tv.kumikitv.app.datos.Temporada
 import tv.kumikitv.app.datos.Tipo
+import tv.kumikitv.app.datos.normalizar
+import tv.kumikitv.app.datos.sinAnio
+import tv.kumikitv.app.ui.Transmision
 
 sealed interface Pantalla {
     data object Cargando : Pantalla
@@ -31,6 +38,9 @@ sealed interface Pantalla {
     data class SinConexion(val mensaje: String) : Pantalla
     data object Catalogo : Pantalla
 }
+
+/** Las secciones del menú. Películas y series comparten una. */
+enum class Seccion { INICIO, VIVO, CINE }
 
 data class Categoria(val id: String, val nombre: String, val elementos: List<Elemento>)
 
@@ -45,15 +55,32 @@ internal fun agrupar(elementos: List<Elemento>, nombres: Map<String, String>): L
     }
 }
 
-sealed interface EstadoSerie {
-    data object Cargando : EstadoSerie
-    data class Lista(val temporadas: List<Temporada>) : EstadoSerie
-    data class Error(val mensaje: String) : EstadoSerie
+private val ADULTOS = Regex("xxx|adult|porn|erotic|hentai|\\+ ?18|18 ?\\+")
+
+/** Lo último que agregó el proveedor, con carátula y sin nada para adultos: se muestra en el inicio de la casa. */
+internal fun novedades(elementos: List<Elemento>, nombres: Map<String, String>, cuantas: Int = 24): List<Elemento> {
+    val adultos = nombres.filterValues { ADULTOS.containsMatchIn(normalizar(it)) }.keys
+    return elementos.asSequence()
+        .filter { it.agregado > 0 && it.imagen.isNotEmpty() && !it.adultos && it.categorias.none(adultos::contains) }
+        .sortedByDescending { it.agregado }.take(cuantas).toList()
 }
+
+/** Descripción, calificación y tráiler de una película o serie; en series, también sus capítulos. */
+sealed interface EstadoFicha {
+    data object Cargando : EstadoFicha
+    data class Lista(val detalle: Detalle) : EstadoFicha
+    data class Error(val mensaje: String) : EstadoFicha
+}
+
+data class Trailer(val titulo: String, val video: String)
 
 sealed interface EstadoLista {
     data object Cargando : EstadoLista
-    data class Lista(val elementos: List<Elemento>, val categorias: List<Categoria> = emptyList()) : EstadoLista
+    data class Lista(
+        val elementos: List<Elemento>, val categorias: List<Categoria> = emptyList(),
+        /** Agregado recientemente, para el inicio. Vacío hasta que llegan las categorías. */
+        val novedades: List<Elemento> = emptyList(),
+    ) : EstadoLista
     data class Error(val mensaje: String) : EstadoLista
 }
 
@@ -62,13 +89,48 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private var cargas = mutableMapOf<Tipo, Job>()
     private var cache: CacheCatalogo? = null
     private var precarga: Job? = null
-    val reproduccion = Reproduccion(app)
-    var series by mutableStateOf<Map<String, EstadoSerie>>(emptyMap())
+    private var archivo: ArchivoHistorial? = null
+    /** Aparte del ciclo de la pantalla, y de uno en uno: lo último que se vio se guarda aunque se cierre la app. */
+    private val escritura = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
+
+    private val escucha: Reproduccion.Escucha = object : Reproduccion.Escucha {
+        override fun alAvanzar(elemento: Elemento, posicion: Long, duracion: Long, siguiente: Elemento?) =
+            recordar(historial.anotar(elemento, posicion, duracion, siguiente, System.currentTimeMillis()))
+        override fun alSonar(elemento: Elemento) {
+            if (elemento.tipo == Tipo.VIVO) recordar(historial.anotarCanal(elemento))
+        }
+        override fun alTerminar() {
+            if (viendo != null && reproduccion.enTv == null) cerrarVideo()
+        }
+        override fun buscar(clave: String) = historial.avances[clave]?.elemento
+    }
+
+    /** Lo que esta cuenta ha visto: «Seguir viendo», avances por capítulo y canales recientes. */
+    var historial by mutableStateOf(Historial())
+        private set
+
+    /** Películas y series: puede pasar a la TV. */
+    val reproduccion: Reproduccion = Reproduccion(app, conTv = true, escucha)
+    /** Canales: siempre en el celular. */
+    private val enVivo: Reproduccion = Reproduccion(app, conTv = Transmision.CANALES_EN_TV, escucha)
+    /** El reproductor que le toca a lo que se está viendo. */
+    fun reproductorDe(elemento: Elemento): Reproduccion = if (elemento.tipo == Tipo.VIVO) enVivo else reproduccion
+
+    var fichas by mutableStateOf<Map<String, EstadoFicha>>(emptyMap())
+        private set
+    /** Película o serie con la ficha abierta. */
+    var detalle by mutableStateOf<Elemento?>(null)
+        private set
+    var trailer by mutableStateOf<Trailer?>(null)
+        private set
+
+    var seccion by mutableStateOf(Seccion.INICIO)
+        private set
+    /** Dentro de «Películas y series», cuál de las dos se está viendo. */
+    var cine by mutableStateOf(Tipo.PELICULA)
         private set
 
     var pantalla by mutableStateOf<Pantalla>(Pantalla.Cargando)
-        private set
-    var tipo by mutableStateOf(Tipo.VIVO)
         private set
     var listas by mutableStateOf<Map<Tipo, EstadoLista>>(emptyMap())
         private set
@@ -129,6 +191,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         }
         proveedor = nuevo
         cache = CacheCatalogo(getApplication<Application>().cacheDir, credenciales)
+        val guardado = ArchivoHistorial(getApplication<Application>().noBackupFilesDir, credenciales)
+        historial = withContext(Dispatchers.IO) { guardado.leer() }
+        archivo = guardado
         aviso = avisoVencimiento(cuenta)
         if (nueva) {
             val guardada = withContext(Dispatchers.IO) { sesion.guardar(credenciales) }
@@ -141,8 +206,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         listas = emptyMap()
         pantalla = Pantalla.Catalogo
         reproduccion.reconectar()
-        elegir(Tipo.VIVO)
-        // Películas y series se preparan en segundo plano: al cambiar de pestaña ya están listas.
+        seccion = Seccion.INICIO
+        cargar(Tipo.VIVO)
+        // Películas y series se preparan en segundo plano: al cambiar de sección ya están listas.
         precarga?.cancel()
         precarga = viewModelScope.launch {
             for (otro in listOf(Tipo.PELICULA, Tipo.SERIE)) {
@@ -183,9 +249,24 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun elegir(nuevo: Tipo) {
-        tipo = nuevo
-        if (listas[nuevo] == null || listas[nuevo] is EstadoLista.Error) cargar(nuevo)
+    fun irA(nueva: Seccion) {
+        seccion = nueva
+        when (nueva) {
+            Seccion.INICIO -> Unit
+            Seccion.VIVO -> asegurar(Tipo.VIVO)
+            Seccion.CINE -> asegurar(cine)
+        }
+    }
+
+    /** Dentro de «Películas y series»: cambia entre una y otra, y abre la sección si hace falta. */
+    fun elegirCine(tipo: Tipo) {
+        if (tipo == Tipo.VIVO) return
+        cine = tipo
+        irA(Seccion.CINE)
+    }
+
+    fun asegurar(tipo: Tipo) {
+        if (listas[tipo] == null || listas[tipo] is EstadoLista.Error) cargar(tipo)
     }
 
     fun cargar(cual: Tipo, forzar: Boolean = false) {
@@ -197,8 +278,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             val guardado = if (forzar || copia == null) null else withContext(Dispatchers.IO) { copia.leer(cual) }
             if (guardado != null) {
                 listas = listas + (cual to EstadoLista.Lista(guardado.elementos))
-                val grupos = withContext(Dispatchers.Default) { agrupar(guardado.elementos, guardado.nombres) }
-                listas = listas + (cual to EstadoLista.Lista(guardado.elementos, grupos))
+                listas = listas + (cual to preparar(guardado.elementos, guardado.nombres))
                 if (System.currentTimeMillis() - guardado.fecha < VIGENCIA_MS) return@launch
             } else {
                 listas = listas + (cual to EstadoLista.Cargando)
@@ -221,25 +301,106 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
             if (guardado == null) listas = listas + (cual to EstadoLista.Lista(elementos))
             val mapa = nombres.await()
-            val categorias = withContext(Dispatchers.Default) { agrupar(elementos, mapa) }
-            listas = listas + (cual to EstadoLista.Lista(elementos, categorias))
+            listas = listas + (cual to preparar(elementos, mapa))
             withContext(Dispatchers.IO) { copia?.guardar(cual, elementos, mapa, System.currentTimeMillis()) }
         }
     }
 
-    fun ver(elemento: Elemento) = verLista(listOf(elemento), 0)
+    private suspend fun preparar(elementos: List<Elemento>, nombres: Map<String, String>) =
+        withContext(Dispatchers.Default) {
+            EstadoLista.Lista(elementos, agrupar(elementos, nombres), novedades(elementos, nombres))
+        }
 
-    /** Capítulos en fila: la TV pasa sola al siguiente y se puede saltar sin cortar. */
-    fun verLista(lista: List<Elemento>, inicio: Int) {
+    /** Un canal se pone de inmediato; una película o serie abre primero su ficha. */
+    fun abrir(elemento: Elemento) {
+        when {
+            elemento.tipo == Tipo.VIVO -> poner(listOf(elemento), 0)
+            elemento.episodio -> abrirFicha(serieDe(elemento))
+            else -> abrirFicha(elemento)
+        }
+    }
+
+    private fun abrirFicha(elemento: Elemento) {
+        detalle = elemento
+        cargarFicha(elemento)
+    }
+
+    fun cerrarFicha() {
+        detalle = null
+    }
+
+    fun cargarFicha(elemento: Elemento, forzar: Boolean = false) {
         val origen = proveedor ?: return
-        reproduccion.reproducir(lista, inicio, origen, cuenta?.formatoVivo ?: "ts")
-        reproduccion.enPantalla = true
-        viendo = lista[inicio]
+        val estado = fichas[elemento.clave]
+        if (!forzar && (estado is EstadoFicha.Lista || estado == EstadoFicha.Cargando)) return
+        viewModelScope.launch { pedirFicha(elemento, origen) }
+    }
+
+    private suspend fun pedirFicha(elemento: Elemento, origen: Proveedor): EstadoFicha {
+        fichas = fichas + (elemento.clave to EstadoFicha.Cargando)
+        val nuevo = try {
+            EstadoFicha.Lista(withContext(Dispatchers.IO) { origen.detalle(elemento) })
+        } catch (e: ErrorProveedor) {
+            EstadoFicha.Error(e.message.orEmpty())
+        }
+        if (proveedor === origen) fichas = fichas + (elemento.clave to nuevo)
+        return nuevo
+    }
+
+    /** La serie de un capítulo: la del catálogo si ya cargó, o lo que el propio capítulo recuerda. */
+    private fun serieDe(capitulo: Elemento): Elemento =
+        (listas[Tipo.SERIE] as? EstadoLista.Lista)?.elementos?.firstOrNull { it.id == capitulo.serieId }
+            ?: Elemento(Tipo.SERIE, capitulo.serieId, capitulo.serie, "", "", imagen = capitulo.serieImagen)
+
+    /** Pone la película. Sigue donde se quedó, salvo que se pida [desdeElPrincipio]. */
+    fun verPelicula(pelicula: Elemento, desdeElPrincipio: Boolean = false): Unit =
+        poner(listOf(pelicula), if (desdeElPrincipio) 0 else historial.posicion(pelicula))
+
+    /** Pone un capítulo con los que siguen en fila: al terminar pasa solo al siguiente, también en la TV. */
+    fun verCapitulo(capitulo: Elemento, desdeElPrincipio: Boolean = false) {
+        val desde = if (desdeElPrincipio) 0 else historial.posicion(capitulo)
+        val serie = serieDe(capitulo)
+        val todos = (fichas[serie.clave] as? EstadoFicha.Lista)?.detalle?.capitulos.orEmpty()
+        val inicio = todos.indexOfFirst { it.id == capitulo.id }
+        if (inicio >= 0) {
+            poner(todos.drop(inicio), desde)
+            return
+        }
+        // Se retoma desde el inicio sin haber abierto la ficha: empieza ya y los que siguen se agregan al llegar.
+        poner(listOf(capitulo), desde)
+        val origen = proveedor ?: return
+        viewModelScope.launch {
+            val lista = (pedirFicha(serie, origen) as? EstadoFicha.Lista)?.detalle?.capitulos ?: return@launch
+            val donde = lista.indexOfFirst { it.id == capitulo.id }
+            if (donde >= 0 && reproduccion.actual?.clave == capitulo.clave) reproduccion.continuarCon(lista.drop(donde + 1))
+        }
+    }
+
+    /** Desde «Seguir viendo»: continúa en el mismo punto. */
+    fun retomar(avance: Avance): Unit =
+        if (avance.elemento.episodio) verCapitulo(avance.elemento) else verPelicula(avance.elemento)
+
+    fun quitarDeSeguirViendo(avance: Avance) = recordar(historial.quitar(avance))
+
+    private fun recordar(nuevo: Historial) {
+        if (nuevo === historial) return
+        historial = nuevo
+        val destino = archivo ?: return
+        escritura.launch { destino.guardar(nuevo) }
+    }
+
+    private fun poner(lista: List<Elemento>, desde: Long = 0) {
+        val origen = proveedor ?: return
+        val r = reproductorDe(lista[0])
+        r.reproducir(lista, 0, origen, cuenta?.formatoVivo ?: "ts", desde)
+        r.enPantalla = true
+        viendo = lista[0]
     }
 
     fun cerrarVideo() {
+        val r = viendo?.let(::reproductorDe) ?: return
         viendo = null
-        reproduccion.salirDePantalla()
+        r.salirDePantalla()
     }
 
     /** Vuelve a la pantalla de lo que se está viendo en la TV. */
@@ -249,23 +410,17 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         viendo = actual
     }
 
-    fun cargarSerie(serie: Elemento, forzar: Boolean = false) {
-        val origen = proveedor ?: return
-        val estado = series[serie.id]
-        if (!forzar && (estado is EstadoSerie.Lista || estado == EstadoSerie.Cargando)) return
-        series = series + (serie.id to EstadoSerie.Cargando)
-        viewModelScope.launch {
-            val nuevo = try {
-                EstadoSerie.Lista(withContext(Dispatchers.IO) { origen.temporadas(serie) })
-            } catch (e: ErrorProveedor) {
-                EstadoSerie.Error(e.message.orEmpty())
-            }
-            series = series + (serie.id to nuevo)
-        }
+    fun verTrailer(elemento: Elemento, video: String) {
+        trailer = Trailer(sinAnio(elemento.nombre), video)
+    }
+
+    fun cerrarTrailer() {
+        trailer = null
     }
 
     override fun onCleared() {
         reproduccion.liberar()
+        enVivo.liberar()
     }
 
     fun cerrarAviso() {
@@ -275,7 +430,14 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     fun salir() {
         precarga?.cancel()
         reproduccion.detener()
-        series = emptyMap()
+        enVivo.liberar()
+        fichas = emptyMap()
+        detalle = null
+        trailer = null
+        seccion = Seccion.INICIO
+        // El historial se queda guardado en el celular: solo lo vuelve a ver quien entre con esta misma cuenta.
+        historial = Historial()
+        archivo = null
         cargas.values.forEach { it.cancel() }
         cargas.clear()
         sesion.borrar()

@@ -11,8 +11,8 @@ android {
         applicationId = "tv.kumikitv.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 100
+        versionName = "1.0.0"
     }
     buildTypes {
         debug {
@@ -39,7 +39,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Cada prueba abre la app completa: se reparten entre varios procesos.
+        unitTests.all {
+            it.maxParallelForks = 3
+            it.maxHeapSize = "1500m"
+        }
+    }
 }
 
 dependencies {
