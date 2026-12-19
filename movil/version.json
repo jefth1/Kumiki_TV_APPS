@@ -1,0 +1,13 @@
+{
+  "codigo": 110,
+  "nombre": "1.1.0",
+  "android": 24,
+  "novedades": [
+    "La app te avisa cuando hay una versión nueva.",
+    "Actualiza el catálogo cuando quieras, desde tu cuenta.",
+    "Pasa tu cuenta a la tele con 6 números."
+  ],
+  "archivo": "https://github.com/jefth1/Kumiki_TV_APPS/releases/download/movil-v1.1.0/kumikiTV-1.1.0.apk",
+  "sha256": "ba467a41b178f69b07d628f20f411b0f74089f7bfe87732ade60eeb54b982101",
+  "tamano": 7317425
+}
