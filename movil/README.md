@@ -1,6 +1,6 @@
 # kumikiTV para Android
 
-App nativa en Kotlin con Jetpack Compose, Media3 y Coil. Versión 1.0.0, para Android 7 o más nuevo.
+App nativa en Kotlin con Jetpack Compose, Media3 y Coil. Versión 1.0.1, para Android 7 o más nuevo.
 
 ## Qué hace
 
