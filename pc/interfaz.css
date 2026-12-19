@@ -1,0 +1,1295 @@
+/* kumikiTV · Pliego de tinta
+   Un pliego impreso al revés: tinta casi negra, letra color papel, filetes de 1 px
+   y un solo acento, el lila del sello, para foco, selección y "en vivo".
+   Una grotesca (Geist) para todo; Geist Mono para números de canal y horas.
+   Rampa de tinta: #0f1012 · #141517 · #1a1b1e · #212226 · #2a2b2f; filete #34363a. */
+
+@define-color bg #141517;
+@define-color surface #1a1b1e;
+@define-color raised #212226;
+@define-color border #34363a;
+@define-color text #efeeea;
+@define-color muted #b8b6b1;
+@define-color dim #8e8c88;
+@define-color accent #dcddf3;
+@define-color accent_soft #2b2c3a;
+@define-color success #6fcf97;
+@define-color warning #f2c14e;
+@define-color danger #eb5757;
+
+/* Foco visible: GTK solo lo dibuja después de usar el teclado (Tab, flechas),
+   así que con el mouse no estorba. */
+* {
+  outline-color: alpha(@accent, 0.95);
+  outline-style: solid;
+  outline-width: 2px;
+  outline-offset: 2px;
+  -gtk-outline-radius: 0;
+}
+
+/* Movimiento: respuestas cortas con salida exponencial, nunca más de 180 ms. */
+button,
+entry,
+.nav,
+.season-chip {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.poster-title {
+  transition: color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hover-only {
+  opacity: 0;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button:hover .hover-only,
+button:focus .hover-only {
+  opacity: 1;
+}
+
+window,
+.app-root,
+.page-scroll,
+viewport {
+  background-color: @bg;
+  color: @text;
+  font-family: "Geist", "Noto Sans", sans-serif;
+  font-size: 15px;
+}
+
+label {
+  color: @text;
+}
+
+headerbar.app-header {
+  background-image: none;
+  background-color: rgba(20, 21, 23, 0.969);
+  border: none;
+  border-bottom: 1px solid #27282b;
+  box-shadow: none;
+  min-height: 54px;
+  padding: 4px 18px;
+}
+
+headerbar.app-header button.titlebutton {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: @muted;
+  padding: 6px;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+headerbar.app-header button.titlebutton:hover {
+  background-color: #232427;
+  border-radius: 0;
+  color: @text;
+}
+
+.brand {
+  font-size: 18px;
+  font-weight: 700;
+  color: @text;
+}
+
+.brand-sub {
+  font-size: 9px;
+  font-weight: 700;
+  color: @dim;
+}
+
+.nav {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  color: @muted;
+  font-size: 18px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 0;
+  min-height: 20px;
+}
+
+.nav:hover {
+  background-color: #1e1f22;
+  color: @text;
+}
+
+.nav.active {
+  background-color: transparent;
+  color: @accent;
+  box-shadow: inset 0 -2px 0 @accent;
+  border-radius: 0;
+}
+
+.search entry {
+  background-image: none;
+  background-color: #18191c;
+  border: 1px solid @border;
+  border-radius: 0;
+  color: @text;
+  padding: 7px 10px;
+  min-height: 22px;
+  box-shadow: none;
+}
+
+.search entry:focus {
+  border-color: @accent;
+}
+
+.search entry image {
+  color: @dim;
+}
+
+.avatar {
+  background-image: none;
+  background-color: @accent_soft;
+  border: 1px solid #4a4c66;
+  border-radius: 99px;
+  color: @accent;
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  box-shadow: none;
+}
+
+.avatar-lg {
+  font-size: 22px;
+}
+
+.avatar:hover {
+  background-color: #3a3c52;
+  border-color: @accent;
+}
+
+button {
+  background-image: none;
+  background-color: #232427;
+  border: 1px solid #3a3c3f;
+  border-radius: 0;
+  color: @text;
+  padding: 8px 13px;
+  box-shadow: none;
+  text-shadow: none;
+  min-height: 20px;
+}
+
+button:hover {
+  background-color: #2e3033;
+  border-color: #55575b;
+}
+
+button:active {
+  background-color: #1b1c1f;
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+/* Acción principal: rectángulo lleno de papel con letra de tinta. */
+button.primary {
+  background-color: @text;
+  border-color: @text;
+  color: #16181a;
+  font-weight: 700;
+  padding: 9px 17px;
+}
+
+button.primary:hover {
+  background-color: #fbfaf7;
+  border-color: #fbfaf7;
+}
+
+button.primary:active {
+  background-color: #d9d7d2;
+}
+
+button.primary label,
+button.primary image {
+  color: #16181a;
+}
+
+button.secondary {
+  background-color: #232427;
+  border-color: #3a3c3f;
+  color: @text;
+  font-weight: 600;
+}
+
+button.ghost {
+  background-color: transparent;
+  border-color: transparent;
+  color: @muted;
+  font-weight: 600;
+}
+
+button.ghost:hover {
+  background-color: #1e1f22;
+  color: @text;
+}
+
+button.danger {
+  background-color: #2b2c3a;
+  border-color: #4a4c66;
+  color: #ffb4ae;
+  font-weight: 600;
+}
+
+button.danger label {
+  color: #ffb4ae;
+}
+
+button.ghost.destructive,
+button.ghost.destructive label {
+  color: #ff9b93;
+}
+
+button.ghost.destructive:hover {
+  background-color: #2b2c3a;
+}
+
+button.icon {
+  background-color: transparent;
+  border-color: transparent;
+  color: @muted;
+  padding: 6px;
+  min-width: 22px;
+  min-height: 22px;
+  border-radius: 0;
+}
+
+button.icon:hover {
+  background-color: #232427;
+  color: @text;
+}
+
+button.icon.on {
+  color: @accent;
+  background-color: @accent_soft;
+}
+
+button.poster-card {
+  background-color: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+button.poster-card:hover {
+  background-color: transparent;
+}
+
+button.poster-card:hover .poster-title {
+  color: @accent;
+}
+
+.poster-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text;
+}
+
+.poster-meta {
+  font-size: 11px;
+  color: @dim;
+}
+
+button.wide-card {
+  background-color: @surface;
+  border: 1px solid #27282b;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+button.wide-card:hover {
+  border-color: #55575b;
+  background-color: #1e1f22;
+}
+
+button.live-card {
+  background-color: @surface;
+  border: 1px solid #27282b;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+button.live-card:hover {
+  border-color: @accent;
+  background-color: #1e1f22;
+}
+
+button.episode-row {
+  background-color: @surface;
+  border: 1px solid #27282b;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+button.episode-row:hover {
+  background-color: #1e1f22;
+  border-color: #55575b;
+}
+
+button.chip {
+  background-color: transparent;
+  border: 1px solid @border;
+  border-radius: 0;
+  color: @muted;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 13px;
+  min-height: 18px;
+}
+
+button.chip:hover {
+  border-color: #55575b;
+  color: @text;
+}
+
+button.chip.active {
+  background-color: @text;
+  border-color: @text;
+  color: @bg;
+}
+
+button.chip.active label,
+button.chip.active image {
+  color: @bg;
+}
+
+.title {
+  font-size: 34px;
+  font-weight: 700;
+  color: @text;
+}
+
+.title-sm {
+  font-size: 26px;
+  font-weight: 700;
+  color: @text;
+}
+
+.section {
+  font-size: 18px;
+  font-weight: 700;
+  color: @text;
+}
+
+.section-sm {
+  font-size: 14px;
+  font-weight: 700;
+  color: @text;
+}
+
+.eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  color: @accent;
+}
+
+.muted {
+  font-size: 13px;
+  color: @muted;
+}
+
+.dim {
+  font-size: 11px;
+  color: @dim;
+}
+
+.tiny {
+  font-size: 10px;
+  color: @dim;
+}
+
+.error-text {
+  font-size: 12px;
+  color: #ff9b93;
+}
+
+.success-text {
+  font-size: 12px;
+  color: @success;
+}
+
+.pill {
+  background-color: #27282b;
+  border: 1px solid #36383b;
+  border-radius: 0;
+  color: @muted;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 8px;
+  min-height: 14px;
+}
+
+.pill.accent {
+  background-color: @accent_soft;
+  border-color: transparent;
+  color: @accent;
+}
+
+/* "En vivo" usa el lila del sello, igual que la placa sobre el vídeo. */
+.pill.live {
+  background-color: transparent;
+  border: 1px solid @accent;
+  color: @accent;
+}
+
+.pill.warn {
+  background-color: #3a3220;
+  border-color: transparent;
+  color: @warning;
+}
+
+.panel {
+  background-color: @surface;
+  border: 1px solid #27282b;
+  border-radius: 0;
+  padding: 22px;
+}
+
+.panel-dark {
+  background-color: #17181b;
+  border: 1px solid #27282b;
+  border-radius: 0;
+  padding: 22px;
+}
+
+.inset {
+  background-color: #17181b;
+  border: 1px solid #232427;
+  border-radius: 0;
+  padding: 12px;
+}
+
+.divider {
+  background-color: #292a2d;
+  min-height: 1px;
+}
+
+.field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: @muted;
+}
+
+entry.field {
+  background-image: none;
+  background-color: #18191c;
+  border: 1px solid @border;
+  border-radius: 0;
+  color: @text;
+  padding: 10px 12px;
+  min-height: 24px;
+  box-shadow: none;
+}
+
+entry.field:focus {
+  border-color: @accent;
+}
+
+entry.field:disabled {
+  opacity: 0.5;
+}
+
+entry.field image {
+  color: @dim;
+}
+
+checkbutton {
+  color: @muted;
+  font-size: 12px;
+}
+
+checkbutton check {
+  background-color: #18191c;
+  border: 1px solid @border;
+  border-radius: 0;
+  min-width: 16px;
+  min-height: 16px;
+}
+
+checkbutton check {
+  background-image: none;
+  -gtk-icon-shadow: none;
+}
+
+checkbutton check:checked {
+  background-color: @accent;
+  background-image: none;
+  border-color: @accent;
+  color: #16181a;
+  -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+}
+
+checkbutton check:checked:hover {
+  background-color: #e9eaf8;
+  border-color: #e9eaf8;
+}
+
+combobox button {
+  background-color: #232427;
+  border: 1px solid #3a3c3f;
+  border-radius: 0;
+  color: @text;
+  padding: 7px 12px;
+  min-height: 20px;
+}
+
+combobox button:hover {
+  border-color: #55575b;
+}
+
+combobox arrow {
+  color: @muted;
+  min-width: 12px;
+  min-height: 12px;
+}
+
+menu,
+popover {
+  background-color: #1b1c1f;
+  border: 1px solid #34363a;
+  border-radius: 0;
+  color: @text;
+  padding: 6px;
+}
+
+menu menuitem,
+popover button {
+  background-color: transparent;
+  border: none;
+  border-radius: 0;
+  color: @text;
+  padding: 8px 12px;
+  min-height: 20px;
+}
+
+menu menuitem:hover,
+popover button:hover {
+  background-color: #292a2d;
+}
+
+scrollbar {
+  background-color: transparent;
+  border: none;
+  min-width: 10px;
+  min-height: 10px;
+}
+
+scrollbar slider {
+  background-color: #404245;
+  border: none;
+  border-radius: 0;
+  min-width: 7px;
+  min-height: 7px;
+  margin: 2px;
+}
+
+scrollbar slider:hover {
+  background-color: #55575b;
+}
+
+scale trough {
+  background-color: #34363a;
+  border: none;
+  border-radius: 0;
+  min-height: 5px;
+}
+
+scale highlight {
+  background-color: @accent;
+  border-radius: 0;
+}
+
+scale slider {
+  background-color: @accent;
+  border: none;
+  border-radius: 99px;
+  min-width: 12px;
+  min-height: 12px;
+  margin: -4px;
+}
+
+scale.player trough {
+  min-height: 4px;
+  background-color: rgba(255, 255, 255, 0.239);
+}
+
+scale.player highlight {
+  background-color: @accent;
+}
+
+scale.player slider {
+  min-width: 14px;
+  min-height: 14px;
+  margin: -5px;
+}
+
+scale.volume trough {
+  min-height: 3px;
+  background-color: rgba(255, 255, 255, 0.302);
+}
+
+scale.volume highlight {
+  background-color: #efeeea;
+}
+
+scale.volume slider {
+  min-width: 10px;
+  min-height: 10px;
+  margin: -4px;
+  background-color: #efeeea;
+}
+
+progressbar trough {
+  background-color: #34363a;
+  border: none;
+  border-radius: 0;
+  min-height: 4px;
+}
+
+progressbar progress {
+  background-color: @accent;
+  border: none;
+  border-radius: 0;
+  min-height: 4px;
+}
+
+.toast {
+  background-color: #1f2023;
+  border: 1px solid #3a3c3f;
+  border-radius: 0;
+  color: @text;
+  padding: 11px 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.600);
+}
+
+.skeleton {
+  background-color: #1e1f22;
+  border-radius: 0;
+}
+
+.skeleton-soft {
+  background-color: #1b1c1f;
+  border-radius: 0;
+}
+
+.spinner {
+  color: @accent;
+}
+
+.player-root {
+  background-color: #08090a;
+}
+
+.player-bar {
+  background-color: rgba(8, 9, 10, 0.851);
+  border: none;
+  padding: 10px 18px;
+}
+
+.player-top {
+  background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.851), rgba(0, 0, 0, 0.000));
+  padding: 12px 18px 26px 18px;
+}
+
+.player-bottom {
+  background-image: linear-gradient(to top, rgba(0, 0, 0, 0.902), rgba(0, 0, 0, 0.000));
+  padding: 30px 22px 16px 22px;
+}
+
+.player-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #efeeea;
+}
+
+.player-sub {
+  font-size: 11px;
+  color: #cfcdc8;
+}
+
+.player-time {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e8e6e1;
+}
+
+.player-center {
+  background-color: rgba(20, 21, 23, 0.800);
+  border: 1px solid rgba(255, 255, 255, 0.302);
+  border-radius: 99px;
+  min-width: 64px;
+  min-height: 64px;
+  padding: 0;
+}
+
+.player-center:hover {
+  background-color: rgba(20, 21, 23, 0.933);
+  border-color: @accent;
+}
+
+.player-center image {
+  color: #efeeea;
+}
+
+.next-up {
+  background-color: rgba(26, 27, 30, 0.933);
+  border: 1px solid #3a3c3f;
+  border-radius: 0;
+  padding: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.702);
+}
+
+.next-label {
+  font-size: 9px;
+  font-weight: 700;
+  color: @accent;
+}
+
+.buffering {
+  background-color: rgba(20, 21, 23, 0.800);
+  border-radius: 99px;
+  padding: 6px 12px;
+}
+
+.empty-icon {
+  color: #55575b;
+}
+
+.error-icon {
+  color: @danger;
+}
+
+.warning-icon {
+  color: @warning;
+}
+
+.success-dot {
+  background-color: @success;
+  border-radius: 99px;
+  min-width: 7px;
+  min-height: 7px;
+}
+
+.dim-dot {
+  background-color: #55575b;
+  border-radius: 99px;
+  min-width: 7px;
+  min-height: 7px;
+}
+
+.poster-shadow {
+  border-radius: 0;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.702);
+}
+
+.badge-overlay {
+  background-color: rgba(24, 25, 28, 0.902);
+  border: 1px solid rgba(255, 255, 255, 0.122);
+  border-radius: 0;
+  color: #efeeea;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+}
+
+.badge-live {
+  background-color: rgba(24, 25, 28, 0.902);
+  border: 1px solid rgba(111, 207, 151, 0.302);
+  border-radius: 0;
+  color: @success;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+}
+
+.scrim-label {
+  color: #efeeea;
+}
+
+.play-badge {
+  background-color: rgba(20, 21, 23, 0.800);
+  border: 1px solid rgba(255, 255, 255, 0.200);
+  border-radius: 99px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+
+.play-badge image {
+  color: #efeeea;
+}
+
+.dropdown-list {
+  background-color: #1b1c1f;
+  border: 1px solid #34363a;
+  border-radius: 0;
+  padding: 6px;
+}
+
+.dropdown-list button {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: @text;
+  padding: 8px 10px;
+  min-height: 20px;
+}
+
+.dropdown-list button:hover {
+  background-color: #292a2d;
+}
+
+.dropdown-list button.active {
+  background-color: @accent_soft;
+  color: @accent;
+}
+
+.season-chip {
+  background-color: #1b1c1f;
+  border: 1px solid @border;
+  border-radius: 0;
+  color: @muted;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 6px 12px;
+  min-height: 18px;
+}
+
+.season-chip:hover {
+  border-color: #55575b;
+  color: @text;
+}
+
+.season-chip.active {
+  background-color: @text;
+  border-color: @text;
+  color: @bg;
+}
+
+.season-chip.active label {
+  color: @bg;
+}
+
+.rating-star {
+  color: @warning;
+}
+
+.account-row-label {
+  font-size: 11px;
+  color: @dim;
+}
+
+.account-row-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text;
+}
+
+.device-row {
+  background-color: #17181b;
+  border: 1px solid #232427;
+  border-radius: 0;
+  padding: 10px 12px;
+}
+
+.hero-title {
+  font-size: 42px;
+  font-weight: 700;
+  color: #efeeea;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.600);
+}
+
+.hero-meta {
+  font-size: 12px;
+  color: #dfddd8;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.800);
+}
+
+.hero-plot {
+  font-size: 13px;
+  color: #cfcdc8;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.800);
+}
+
+.hero-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  color: @accent;
+}
+
+.detail-title {
+  font-size: 36px;
+  font-weight: 700;
+  color: #efeeea;
+}
+
+.detail-meta {
+  font-size: 12px;
+  color: #cfcdc8;
+}
+
+.detail-plot {
+  font-size: 13px;
+  color: #b8b6b1;
+}
+
+.player-hint {
+  font-size: 10px;
+  color: #8e8c88;
+}
+
+/* Reproductor: barra sólida sobre negro, vídeo siempre protagonista. */
+.player-video {
+  background-color: #000000;
+}
+
+.player-top {
+  background-image: none;
+  background-color: #0c0d0f;
+  border-bottom: 1px solid #1f2023;
+  padding: 9px 16px;
+}
+
+.player-bottom {
+  background-image: none;
+  background-color: #0c0d0f;
+  border-top: 1px solid #1f2023;
+  padding: 8px 16px 12px 16px;
+}
+
+button.player-btn {
+  background-color: transparent;
+  border-color: transparent;
+  color: #efeeea;
+  padding: 7px;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+button.player-btn:hover {
+  background-color: #232427;
+  color: #efeeea;
+}
+
+.player-end {
+  background-color: rgba(24, 25, 28, 0.949);
+  border: 1px solid #3a3c3f;
+  border-radius: 0;
+  padding: 26px 34px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.800);
+}
+
+.player-end .title-sm {
+  color: #efeeea;
+}
+
+.next-up {
+  margin-top: 0;
+}
+
+/* El GtkSearchEntry es el propio entry: se estiliza por clase directa. */
+entry.search {
+  background-image: none;
+  background-color: #18191c;
+  border: 1px solid #34363a;
+  border-radius: 0;
+  color: #efeeea;
+  padding: 7px 10px;
+  min-height: 22px;
+  box-shadow: none;
+}
+
+entry.search:focus {
+  border-color: #dcddf3;
+}
+
+entry.search image {
+  color: #8e8c88;
+}
+
+entry.search placeholder {
+  color: #8e8c88;
+}
+
+.hero-content {
+  background-color: transparent;
+  background-image: none;
+}
+
+box {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* Logo de canal: fondo neutro para que los logos oscuros se distingan. */
+.logo-tile {
+  background-color: #17181b;
+  border-radius: 0;
+}
+
+.logo-tile image {
+  color: @dim;
+}
+
+/* Panel de atajos */
+dialog.atajos,
+dialog.atajos box {
+  background-color: @surface;
+}
+
+.kbd {
+  background-color: @raised;
+  border: 1px solid @border;
+  border-bottom-width: 2px;
+  border-radius: 0;
+  color: @text;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  min-width: 18px;
+}
+
+messagedialog .titlebar,
+messagedialog,
+messagedialog box {
+  background-color: @surface;
+}
+
+messagedialog label {
+  color: @text;
+}
+
+
+/* El pliego no es plano: deriva a cálido en una esquina y a frío en la otra. */
+.app-root {
+  background-image:
+    radial-gradient(circle farthest-corner at 0% 0%, alpha(#2a2118, 0.55), alpha(#141517, 0) 55%),
+    radial-gradient(circle farthest-corner at 100% 100%, alpha(#17231d, 0.55), alpha(#141517, 0) 55%);
+}
+
+.page-scroll,
+.page-scroll viewport {
+  background-color: transparent;
+}
+
+/* ---------------------------------------------------------------- TV en vivo
+   Escala de 3 m: lo que se lee ≥ 22 px, etiquetas ≥ 18 px. Números y horas en
+   Geist Mono con cifras tabulares para que la columna no baile. */
+/* La voz del pliego: grotesca regular a gran tamaño; la jerarquía sale del
+   tamaño y de la inversión papel/tinta, no del peso. */
+.envivo .title {
+  font-size: 46px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.envivo-conteo,
+.envivo .muted {
+  font-size: 18px;
+  color: @muted;
+}
+
+.envivo-reloj {
+  font-family: "Geist Mono", monospace;
+  font-feature-settings: "tnum";
+  font-size: 26px;
+  font-weight: 500;
+  color: @text;
+}
+
+.marcador-numero {
+  font-family: "Geist Mono", monospace;
+  font-feature-settings: "tnum";
+  font-size: 26px;
+  font-weight: 600;
+  color: #141517;
+  background-color: @accent;
+  padding: 2px 14px;
+  margin-right: 8px;
+}
+
+.envivo .section {
+  font-size: 20px;
+  font-weight: 400;
+  color: @muted;
+}
+
+.envivo-chips button.chip,
+.envivo-chips button.chip label {
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.envivo-chips button.chip {
+  padding: 8px 18px;
+  min-height: 26px;
+}
+
+.envivo-chips button.chip:focus {
+  border-color: @accent;
+  color: @text;
+}
+
+.envivo-chips button.chip.active:focus {
+  box-shadow: inset 0 0 0 2px #141517;
+}
+
+/* La guía: filas de 88 px separadas por un filete. */
+.guia-scroll,
+.guia-scroll viewport {
+  background-color: transparent;
+  border-top: 1px solid @border;
+}
+
+.guia-scroll viewport {
+  border-top: none;
+}
+
+button.fila-canal,
+button.placa-canal {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  border-bottom: 1px solid #27282b;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  outline-width: 0;
+  transition: background-color 100ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button.placa-canal {
+  border: 1px solid @border;
+  background-color: alpha(#1a1b1e, 0.7);
+}
+
+button.fila-canal:hover,
+button.placa-canal:hover {
+  background-color: #1e1f22;
+}
+
+/* El movimiento distintivo: la fila con foco se invierte a papel. */
+button.fila-canal:focus,
+button.placa-canal:focus {
+  background-color: @text;
+  border-color: @text;
+}
+
+button.fila-canal label,
+button.placa-canal label {
+  transition: color 100ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button.fila-canal:focus label,
+button.placa-canal:focus label {
+  color: #141517;
+}
+
+button.fila-canal:focus .logo-tile,
+button.placa-canal:focus .logo-tile {
+  background-color: #141517;
+}
+
+button.fila-canal:focus progressbar trough,
+button.placa-canal:focus progressbar trough {
+  background-color: #c9c7c2;
+}
+
+button.fila-canal:focus progressbar progress,
+button.placa-canal:focus progressbar progress {
+  background-color: #141517;
+}
+
+.canal-num {
+  font-family: "Geist Mono", monospace;
+  font-feature-settings: "tnum";
+  font-size: 22px;
+  font-weight: 500;
+  color: @muted;
+}
+
+.canal-nombre {
+  font-size: 22px;
+  font-weight: 500;
+  color: @text;
+}
+
+.canal-cat {
+  font-size: 18px;
+  color: @dim;
+}
+
+.canal-programa {
+  font-size: 22px;
+  color: @text;
+}
+
+.canal-programa.dim,
+.canal-despues {
+  font-size: 18px;
+  color: @dim;
+}
+
+button.fila-canal:focus .canal-cat,
+button.fila-canal:focus .canal-despues,
+button.fila-canal:focus .canal-programa.dim,
+button.placa-canal:focus .canal-programa.dim,
+button.fila-canal:focus .canal-num {
+  color: #55575b;
+}
+
+.canal-hora {
+  font-family: "Geist Mono", monospace;
+  font-feature-settings: "tnum";
+  font-size: 18px;
+  color: @muted;
+}
+
+progressbar.canal-barra trough,
+progressbar.canal-barra progress {
+  min-height: 3px;
+}
+
+.logo-tile {
+  background-color: #0f1012;
+  border: none;
+  padding: 4px;
+}
+
+.placa-canal .canal-programa {
+  font-size: 18px;
+}
+
+/* Primer uso: el sello enseña dónde aparecen tus canales. */
+.mis-vacio {
+  border: 1px dashed @border;
+  padding: 18px 24px;
+}
+
+.mis-vacio-titulo {
+  font-size: 22px;
+  font-weight: 400;
+  color: @text;
+}
+
+/* Las tiras con desplazamiento horizontal no tapan la deriva del pliego. */
+.app-root viewport {
+  background-color: transparent;
+}

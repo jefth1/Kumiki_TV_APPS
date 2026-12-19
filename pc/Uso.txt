@@ -1,0 +1,9 @@
+kumikiTV · Escritorio
+Conecta tu cuenta Xtream por HTTPS o importa tu proveedor de Hypnotix en Linux.
+Usa Inicio, TV en vivo, Películas, Series y Mi cuenta para navegar. Para buscar en todo el catálogo pulsa Ctrl K, escribe el título y pulsa Enter.
+TV en vivo: arriba están Mis canales (tus favoritos y los últimos que viste) y abajo la guía por número de canal. Muévete con las flechas y pulsa Enter para ver. F guarda o quita un canal de Mis canales. Escribe un número (por ejemplo 146) para ir directo a ese canal; con Enter lo pones al instante.
+Viendo un canal: ↑ ↓ cambian de canal, Enter abre la lista de canales, Retroceso regresa al canal anterior, + − o la rueda del ratón cambian el volumen y Esc vuelve a la guía.
+En Películas y Series puedes filtrar por categoría o Mi lista y ordenar los resultados. Abre una serie para elegir temporada y episodio.
+Mi cuenta consulta el estado y el vencimiento al proveedor. Los favoritos y el progreso registrado se guardan por cuenta en este equipo.
+El video usa mpv integrado en Linux con X11/XWayland. En otros entornos se abre la ventana de mpv.
+Windows requiere Python 3, PyGObject, GTK 3, pycairo y requests en el mismo entorno, y mpv disponible. Abrir kumikiTV.cmd reconoce MSYS2 UCRT64. Pendiente de prueba en Windows.
