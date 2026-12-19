@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +39,8 @@ sealed interface Pantalla {
     data class SinConexion(val mensaje: String) : Pantalla
     data object Catalogo : Pantalla
 }
+
+enum class Renovacion { EN_CURSO, LISTA, FALLO }
 
 /** Las secciones del menú. Películas y series comparten una. */
 enum class Seccion { INICIO, VIVO, CINE }
@@ -149,6 +152,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var cuenta by mutableStateOf<Cuenta?>(null)
         private set
     var actualizandoCuenta by mutableStateOf(false)
+        private set
+    /** Cómo va «Actualizar catálogo»; null si no se ha pedido. */
+    var renovacion by mutableStateOf<Renovacion?>(null)
         private set
     var errorCuenta by mutableStateOf<String?>(null)
         private set
@@ -284,44 +290,79 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         if (listas[tipo] == null || listas[tipo] is EstadoLista.Error) cargar(tipo)
     }
 
-    fun cargar(cual: Tipo, forzar: Boolean = false) {
-        val origen = proveedor ?: return
-        val copia = cache
+    fun cargar(cual: Tipo) {
         cargas[cual]?.cancel()
-        cargas[cual] = viewModelScope.launch {
-            // Primero lo guardado en el celular; si tiene más de unas horas, se renueva por detrás.
-            val guardado = if (forzar || copia == null) null else withContext(Dispatchers.IO) { copia.leer(cual) }
-            if (guardado != null) {
-                listas = listas + (cual to EstadoLista.Lista(guardado.elementos))
-                // Primero se prepara y luego se lee `listas`: si se lee antes de esperar, se pisa lo que otro catálogo cargó entretanto.
-                val lista = preparar(guardado.elementos, guardado.nombres)
-                listas = listas + (cual to lista)
-                if (System.currentTimeMillis() - guardado.fecha < VIGENCIA_MS) return@launch
-            } else {
-                listas = listas + (cual to EstadoLista.Cargando)
+        cargas[cual] = viewModelScope.launch { traer(cual, renovar = false) }
+    }
+
+    /** Pide otra vez canales, películas y series. Lo que ya estaba en pantalla se queda hasta que llega lo nuevo. */
+    fun actualizarCatalogo() {
+        val origen = proveedor ?: return
+        if (renovacion == Renovacion.EN_CURSO) return
+        renovacion = Renovacion.EN_CURSO
+        precarga?.cancel()
+        viewModelScope.launch {
+            var todas = true
+            // De una en una: pedir las tres juntas ahoga a las cajas de TV con poca memoria.
+            for (cual in Tipo.entries) {
+                cargas[cual]?.cancel()
+                var bien = false
+                cargas[cual] = launch { bien = traer(cual, renovar = true) }
+                cargas[cual]?.join()
+                if (proveedor !== origen) return@launch
+                if (!bien) todas = false
             }
-            // La lista se puede consultar aunque tarde o falle la petición de categorías.
-            val nombres = async(Dispatchers.IO) {
-                try {
-                    origen.categorias(cual)
-                } catch (_: ErrorProveedor) {
-                    emptyMap()
-                }
-            }
-            val elementos = try {
-                withContext(Dispatchers.IO) { origen.catalogo(cual) }
-            } catch (e: ErrorProveedor) {
-                nombres.cancel()
-                // Con una copia guardada en pantalla, un fallo al renovarla no debe borrar la lista.
-                if (guardado == null) listas = listas + (cual to EstadoLista.Error(e.message.orEmpty()))
-                return@launch
-            }
-            if (guardado == null) listas = listas + (cual to EstadoLista.Lista(elementos))
-            val mapa = nombres.await()
-            val lista = preparar(elementos, mapa)
-            listas = listas + (cual to lista)
-            withContext(Dispatchers.IO) { copia?.guardar(cual, elementos, mapa, System.currentTimeMillis()) }
+            // Las fichas guardan los capítulos de cada serie: sin esto, los nuevos no aparecerían.
+            fichas = fichas.filterKeys { it == detalle?.clave }
+            renovacion = if (todas) Renovacion.LISTA else Renovacion.FALLO
         }
+    }
+
+    /** Al cerrar el perfil, para que la próxima vez no diga «Listo» por algo de hace horas. */
+    fun olvidarRenovacion() {
+        if (renovacion != Renovacion.EN_CURSO) renovacion = null
+    }
+
+    /** Devuelve false si no se pudo traer del servidor. */
+    private suspend fun traer(cual: Tipo, renovar: Boolean): Boolean = coroutineScope {
+        val origen = proveedor ?: return@coroutineScope false
+        val copia = cache
+        val enPantalla = renovar && listas[cual] is EstadoLista.Lista
+        // Primero lo guardado en el celular; si tiene más de unas horas, se renueva por detrás.
+        val guardado = if (renovar || copia == null) null else withContext(Dispatchers.IO) { copia.leer(cual) }
+        if (guardado != null) {
+            listas = listas + (cual to EstadoLista.Lista(guardado.elementos))
+            // Primero se prepara y luego se lee `listas`: si se lee antes de esperar, se pisa lo que otro catálogo cargó entretanto.
+            val lista = preparar(guardado.elementos, guardado.nombres)
+            listas = listas + (cual to lista)
+            if (System.currentTimeMillis() - guardado.fecha < VIGENCIA_MS) return@coroutineScope true
+        } else if (!enPantalla) {
+            listas = listas + (cual to EstadoLista.Cargando)
+        }
+        // La lista se puede consultar aunque tarde o falle la petición de categorías. Si falla, valen los nombres de antes.
+        val conocidos = guardado?.nombres
+            ?: (listas[cual] as? EstadoLista.Lista)?.categorias.orEmpty().associate { it.id to it.nombre }
+        val nombres = async(Dispatchers.IO) {
+            try {
+                origen.categorias(cual)
+            } catch (_: ErrorProveedor) {
+                conocidos
+            }
+        }
+        val elementos = try {
+            withContext(Dispatchers.IO) { origen.catalogo(cual) }
+        } catch (e: ErrorProveedor) {
+            nombres.cancel()
+            // Con una copia guardada en pantalla, un fallo al renovarla no debe borrar la lista.
+            if (guardado == null && !enPantalla) listas = listas + (cual to EstadoLista.Error(e.message.orEmpty()))
+            return@coroutineScope false
+        }
+        if (guardado == null && !enPantalla) listas = listas + (cual to EstadoLista.Lista(elementos))
+        val mapa = nombres.await()
+        val lista = preparar(elementos, mapa)
+        listas = listas + (cual to lista)
+        withContext(Dispatchers.IO) { copia?.guardar(cual, elementos, mapa, System.currentTimeMillis()) }
+        true
     }
 
     private suspend fun preparar(elementos: List<Elemento>, nombres: Map<String, String>) =
@@ -508,6 +549,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         viendo = null
         aviso = null
         errorCuenta = null
+        renovacion = null
         listas = emptyMap()
         pantalla = Pantalla.Entrar()
     }
