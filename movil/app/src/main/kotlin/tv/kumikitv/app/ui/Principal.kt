@@ -227,7 +227,8 @@ private fun Navegacion(actual: Seccion, elegir: (Seccion) -> Unit) {
                                 fontSize = if (this@BoxWithConstraints.maxWidth < 360.dp) 12.sp else 13.sp, textAlign = TextAlign.Center,
                                 fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium)
                         }
-                        if (apaisado) Row(verticalAlignment = Alignment.CenterVertically) { icono(); nombre() }
+                        if (apaisado) Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) { icono(); nombre() }
                         else Column(horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp)) { icono(); nombre() }
                     }

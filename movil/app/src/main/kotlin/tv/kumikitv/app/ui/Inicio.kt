@@ -158,7 +158,6 @@ internal fun Pendiente(avance: Avance, modelo: Modelo, modifier: Modifier) {
     val e = avance.elemento
     val titulo = if (e.episodio) e.serie else e.titulo
     var opciones by remember { mutableStateOf(false) }
-    var confirmar by remember { mutableStateOf(false) }
     val grande = LocalDensity.current.fontScale > 1.2f
     Row(modifier.clip(MaterialTheme.shapes.medium)
         .background(Brush.linearGradient(listOf(Tinta.realce, Tinta.superficie)))
@@ -187,17 +186,11 @@ internal fun Pendiente(avance: Avance, modelo: Modelo, modifier: Modifier) {
                     DropdownMenu(opciones, { opciones = false }, containerColor = Tinta.realce) {
                         DropdownMenuItem({ Text("Ver ficha") }, { opciones = false; modelo.abrir(e) },
                             leadingIcon = { Icono(Simbolo.Info, Modifier.size(20.dp)) })
-                        DropdownMenuItem({ Text("Quitar de Seguir viendo") }, { opciones = false; confirmar = true },
+                        DropdownMenuItem({ Text("Quitar de Seguir viendo") }, { opciones = false; modelo.quitarDeSeguirViendo(avance) },
                             leadingIcon = { Icono(Simbolo.Cerrar, Modifier.size(20.dp)) })
                     }
                 }
             }
         }
     }
-    if (confirmar) AlertDialog(onDismissRequest = { confirmar = false },
-        title = { Text("¿Quitar «$titulo»?") },
-        text = { Text(if (e.episodio) "Se borrará el avance de todos los capítulos de esta serie."
-            else "Se borrará tu avance en esta película.") },
-        confirmButton = { TextButton({ confirmar = false; modelo.quitarDeSeguirViendo(avance) }) { Text("Quitar") } },
-        dismissButton = { TextButton({ confirmar = false }) { Text("Cancelar") } })
 }

@@ -18,6 +18,8 @@ data class Avance(
     val duracion: Long,
     val fecha: Long,
     val visto: Boolean = false,
+    /** El cliente lo quitó de «Seguir viendo»; vuelve solo si lo pone otra vez. */
+    val oculto: Boolean = false,
 ) {
     /** De 0 a 1, para la barra de avance. */
     val fraccion: Float get() = when {
@@ -46,7 +48,7 @@ class Historial(
     val seguirViendo: List<Avance> by lazy {
         avances.values.groupBy { it.grupo }.values
             .map { grupo -> grupo.maxBy { it.fecha } }
-            .filter { !it.visto }
+            .filter { !it.visto && !it.oculto }
             .sortedByDescending { it.fecha }
     }
 
@@ -56,7 +58,8 @@ class Historial(
     fun posicion(e: Elemento): Long = de(e)?.takeIf { !it.visto }?.posicion ?: 0
 
     /** El capítulo que toca de una serie, o null si no se ha empezado (o ya se terminó). */
-    fun siguienteDe(serie: Elemento): Avance? = seguirViendo.firstOrNull { it.grupo == "serie:${serie.id}" }
+    fun siguienteDe(serie: Elemento): Avance? =
+        avances.values.filter { it.grupo == "serie:${serie.id}" }.maxByOrNull { it.fecha }?.takeIf { !it.visto }
 
     /** Cerca del final (créditos) cuenta como visto, y si es un capítulo pasa a tocar el [siguiente]. */
     fun anotar(e: Elemento, posicion: Long, duracion: Long, siguiente: Elemento?, ahora: Long): Historial {
@@ -68,7 +71,7 @@ class Historial(
             val previo = nuevos[siguiente.clave]
             nuevos[siguiente.clave] =
                 if (previo == null || previo.visto) Avance(ligero(siguiente), 0, 0, ahora + 1)
-                else previo.copy(fecha = ahora + 1)
+                else previo.copy(fecha = ahora + 1, oculto = false)
         }
         return Historial(recortar(nuevos), canales)
     }
@@ -77,8 +80,9 @@ class Historial(
         if (canales.firstOrNull()?.id == canal.id) this
         else Historial(avances, (listOf(ligero(canal)) + canales.filter { it.id != canal.id }).take(MAX_CANALES))
 
-    /** Quita de «Seguir viendo» una película o la serie completa. */
-    fun quitar(avance: Avance): Historial = Historial(avances.filterValues { it.grupo != avance.grupo }, canales)
+    /** Quita de «Seguir viendo» una película o serie. Lo visto y el avance se conservan en su ficha. */
+    fun quitar(avance: Avance): Historial =
+        Historial(avances.mapValues { (_, a) -> if (a.grupo == avance.grupo) a.copy(oculto = true) else a }, canales)
 
     private fun recortar(todos: Map<String, Avance>) =
         if (todos.size <= MAX_AVANCES) todos
@@ -104,7 +108,7 @@ class ArchivoHistorial(carpeta: File, credenciales: Credenciales) {
         val avances = raiz["avances"]!!.jsonArray.mapNotNull { fila ->
             val o = fila.jsonObject
             val e = elemento(o["e"]!!.jsonObject) ?: return@mapNotNull null
-            Avance(e, o.numero("posicion"), o.numero("duracion"), o.numero("fecha"), o.numero("visto") == 1L)
+            Avance(e, o.numero("posicion"), o.numero("duracion"), o.numero("fecha"), o.numero("visto") == 1L, o.numero("oculto") == 1L)
         }
         Historial(
             avances.associateBy { it.elemento.clave },
@@ -120,7 +124,7 @@ class ArchivoHistorial(carpeta: File, credenciales: Credenciales) {
                 JsonObject(mapOf(
                     "e" to json(a.elemento), "posicion" to JsonPrimitive(a.posicion),
                     "duracion" to JsonPrimitive(a.duracion), "fecha" to JsonPrimitive(a.fecha),
-                    "visto" to JsonPrimitive(if (a.visto) 1 else 0),
+                    "visto" to JsonPrimitive(if (a.visto) 1 else 0), "oculto" to JsonPrimitive(if (a.oculto) 1 else 0),
                 ))
             }),
             "canales" to JsonArray(h.canales.map(::json)),

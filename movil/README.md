@@ -1,26 +1,57 @@
 # kumikiTV para Android
 
-App nativa en Kotlin con Jetpack Compose, Media3 y Coil. La barra inferior cambia entre TV en vivo, Películas y Series. Cada sección conserva su posición al cambiar de pestaña. El icono de cuenta abre la opción de cerrar sesión.
+App nativa en Kotlin con Jetpack Compose, Media3 y Coil. Versión 1.0.0, para Android 7 o más nuevo.
 
-El botón «Categorías» filtra cada pestaña de forma independiente. La selección se mantiene al cambiar de sección y se combina con la búsqueda por nombre o número. Para quitar el filtro, toca la categoría activa y elige «Todas las categorías». Si hay más de ocho grupos, el panel incluye un buscador de categorías.
+## Qué hace
 
-La escena de arranque y la cabecera usan las ilustraciones de kumikiTV web. Los tiempos de animación y las posiciones de las colas están en `ui/Escena.kt`. La paleta y los pesos de Geist se definen en `ui/Tema.kt`.
+- **Inicio**: «Seguir viendo» con lo que quedó a medias, canales recientes, películas nuevas y series con novedades.
+- **TV en vivo**: todos los canales, con búsqueda por nombre o número y filtro por categoría.
+- **Películas y series**: una sola sección con las pestañas Películas, Series y «A medias».
+- **Ficha**: al tocar un título se abre su descripción, calificación, género, duración, reparto y tráiler. Desde ahí se ve, se continúa o se empieza de nuevo. En las series también están las temporadas y los capítulos.
+- **Ver en la TV**: películas y series se mandan a un Chromecast, Google TV o una TV con Chromecast.
 
-Series usa `get_series` para la cuadrícula y la ficha de información. El punto para integrar temporadas y episodios es `FichaSerie` en `ui/Resultados.kt`. El identificador `series_id` corresponde a la serie completa. Para reproducir un episodio se necesita su propio identificador y formato.
+## Compilar y probar
+
+Necesita JDK 21 y el SDK de Android (su ruta va en `local.properties`).
 
     ./gradlew :app:assembleDebug        # APK de prueba en app/build/outputs/apk/debug/
-    ./gradlew :app:assembleRapida       # optimizada como la final, firmada como prueba (se instala encima)
+    ./gradlew :app:assembleRapida       # optimizada como la final, firmada como prueba
     ./gradlew :app:testDebugUnitTest    # pruebas; capturas en app/build/capturas/
-    ~/Android/Sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
+    ./gradlew :app:assembleRelease      # la oficial, firmada (ver abajo)
 
-- El perfil (icono de cuenta) muestra los días restantes, el vencimiento, las pantallas en uso y la versión. Ver `ui/Perfil.kt`.
-- Transmitir a la TV usa Google Cast (Chromecast, Google TV y TVs con Chromecast). Sin servicios de Google el botón no aparece. Ver `ui/Transmision.kt` y `OpcionesTransmision.kt`.
-- El catálogo se guarda en el celular (`datos/Cache.kt`) y se renueva por detrás si tiene más de 6 horas. Sin credenciales ni direcciones de video.
-- Las colas de los gatos se dibujan a unos 30 cuadros por segundo y se detienen al deslizar o con el video abierto (`LocalAnimar` en `ui/Escena.kt`).
-- El SDK está en `~/Android/Sdk` (`local.properties`).
-- El botón «Datos» del reproductor muestra los formatos de video y audio.
-- Audio que el celular no trae (MP1/MP2 de canales, AC3/E-AC3/TrueHD, DTS): módulo `:ffmpeg`,
-  FFmpeg 6.0 propio con licencia LGPL 2.1 (ver `ffmpeg/LEEME.md`). Va en todas las versiones.
-- En la TV (Chromecast) se ven películas y series; los canales en vivo no, porque el servidor no
-  manda permisos CORS. La app lo explica y deja el canal en el celular.
-- Media3 debe tener la misma versión que ese decodificador.
+Las versiones de prueba se instalan aparte de la oficial: su identificador es `tv.kumikitv.app.prueba`.
+
+## Publicar una versión
+
+1. Sube `versionCode` y `versionName` en `app/build.gradle.kts`.
+2. Ten listo `keystore.properties` en esta carpeta, con `archivo`, `clave` y `alias`. Ni ese archivo ni la llave van en el repositorio.
+3. Corre las pruebas y `./gradlew :app:assembleRelease`.
+4. Crea la etiqueta `movil-vX.Y.Z` y adjunta el APK a la versión en GitHub.
+
+Todas las versiones deben firmarse con la misma llave. Si cambia o se pierde, Android no deja actualizar la app ya instalada.
+
+## Dónde está cada cosa
+
+Todo parte de `app/src/main/kotlin/tv/kumikitv/app/`.
+
+| Archivo | Qué contiene |
+| --- | --- |
+| `Modelo.kt` | Estado de la app: secciones, fichas, tráiler y qué se está viendo |
+| `Reproduccion.kt` | Reproductor. Guarda el avance cada 5 segundos, al pausar y al salir |
+| `datos/Proveedor.kt` | Consultas a Xtream Codes: catálogos, fichas y capítulos |
+| `datos/Historial.kt` | «Seguir viendo» y canales recientes, por cuenta y solo en el celular |
+| `datos/Cache.kt` | Catálogo guardado; se renueva por detrás después de 6 horas |
+| `ui/Inicio.kt`, `ui/Cine.kt`, `ui/Catalogo.kt` | Las tres secciones |
+| `ui/Ficha.kt`, `ui/Trailer.kt` | Ficha de películas y series, y reproductor del tráiler |
+| `ui/Transmision.kt` | Ver en la TV |
+| `ui/Escena.kt`, `ui/Tema.kt` | Ilustración de los gatos, colores y tipografía |
+
+## Detalles que conviene saber
+
+- **Canales en la TV**: transmitirlos está oculto, no borrado, porque el servidor no manda los permisos (CORS) que pide el Chromecast. Cuando los tenga, cambia `CANALES_EN_TV` a `true` en `ui/Transmision.kt`.
+- **Dos reproductores**: los canales usan uno propio que nunca va a la TV. Así, abrir un canal en el celular no corta la película que está en la tele.
+- **Visto**: un título cuenta como visto al llegar al 93 %. En las series, «Seguir viendo» pasa al siguiente capítulo.
+- **Quitar de Seguir viendo** solo lo oculta de la lista; el avance sigue en su ficha.
+- **Tráiler**: depende de que el catálogo lo incluya. Si no, la ficha ofrece buscarlo en YouTube.
+- **Privacidad**: ni el catálogo guardado ni el historial contienen la contraseña o direcciones de video. No escribas direcciones de video en los registros, porque llevan la contraseña de la cuenta.
+- **Audio**: los formatos que el celular no trae (MP1/MP2, AC3, E-AC3, TrueHD y DTS) usan el módulo `:ffmpeg`, FFmpeg 6.0 con licencia LGPL 2.1. Media3 debe tener la misma versión que ese módulo. Ver [`ffmpeg/LEEME.md`](ffmpeg/LEEME.md).

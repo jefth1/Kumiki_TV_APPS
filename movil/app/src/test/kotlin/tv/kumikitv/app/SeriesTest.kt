@@ -51,6 +51,13 @@ class SeriesTest {
         assertEquals(emptyList<Any>(), Proveedor(Credenciales.desde(servidor.url, "a", "b")).detalle(serie).temporadas)
     }
 
+    @Test fun `junta temporadas y capitulos repetidos`() {
+        servidor.responder = { 200 to """{"episodes":{"1":[{"id":"1","episode_num":1,"season":1,"title":"Uno"},{"id":"1","episode_num":1,"season":1,"title":"Uno"}],
+            "2":[{"id":"2","episode_num":2,"season":1,"title":"Dos"}]}}""" }
+        val t = Proveedor(Credenciales.desde(servidor.url, "a", "b")).detalle(serie).temporadas
+        assertEquals(listOf("1", "2"), t.single().capitulos.map { it.id })
+    }
+
     @Test fun `limpia nombres de capitulo`() {
         assertEquals("El regreso", limpiarCapitulo("Mi Serie - S01E03 - El regreso", "Mi serie", 3))
         assertEquals("El regreso", limpiarCapitulo("1x03 El regreso", "Otra", 3))

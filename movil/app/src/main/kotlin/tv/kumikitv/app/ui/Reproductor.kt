@@ -2,6 +2,7 @@ package tv.kumikitv.app.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.View
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -188,15 +190,26 @@ internal fun BarraReproductor(
 @Composable
 internal fun PantallaCompleta() {
     val actividad = LocalContext.current as? Activity ?: return
+    val configuracion = LocalConfiguration.current
+    val vertical = remember { configuracion.orientation == Configuration.ORIENTATION_PORTRAIT }
     DisposableEffect(actividad) {
-        val barras = WindowCompat.getInsetsController(actividad.window, actividad.window.decorView)
-        val orientacion = actividad.requestedOrientation
+        val vista = actividad.window.decorView
+        val barras = WindowCompat.getInsetsController(actividad.window, vista)
         actividad.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         barras.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         barras.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             barras.show(WindowInsetsCompat.Type.systemBars())
-            actividad.requestedOrientation = orientacion
+            if (vertical) {
+                // Con el giro automático apagado, algunos celulares se quedan en horizontal si solo se suelta:
+                // primero se pide vertical y, ya girado, se deja libre otra vez.
+                actividad.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                vista.postDelayed({
+                    if (actividad.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                        actividad.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }, 1_200)
+            } else actividad.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 }

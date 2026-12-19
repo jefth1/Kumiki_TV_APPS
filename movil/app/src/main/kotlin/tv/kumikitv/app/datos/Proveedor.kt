@@ -303,8 +303,8 @@ class Proveedor(val credenciales: Credenciales) {
             estreno = info.anio(),
             duracion = duracionLegible(info),
             calificacion = info.calificacion(),
-            reparto = primero("cast", "actors"),
-            direccion = primero("director"),
+            reparto = sinRepetir(primero("cast", "actors")),
+            direccion = sinRepetir(primero("director")),
             pais = primero("country"),
             clasificacion = primero("mpaa_rating", "age"),
             imagen = direccionWeb(primero("cover_big", "movie_image", "cover")),
@@ -330,8 +330,9 @@ class Proveedor(val credenciales: Credenciales) {
             is JsonArray -> e.mapIndexedNotNull { i, v -> (v as? JsonArray)?.let { (i + 1).toString() to it } }
             else -> emptyList()
         }
-        return grupos.mapNotNull { (clave, lista) ->
-            val capitulos = lista.mapNotNull { fila ->
+        // Cada capítulo una vez y cada temporada una vez, aunque el proveedor los mande repetidos o mal agrupados.
+        val capitulos = grupos.flatMap { (clave, lista) ->
+            lista.mapNotNull { fila ->
                 val o = fila as? JsonObject ?: return@mapNotNull null
                 val id = o.texto("id")
                 if (!esNumero(id)) return@mapNotNull null
@@ -347,10 +348,10 @@ class Proveedor(val credenciales: Credenciales) {
                     duracion = info?.let { duracionLegible(it) }.orEmpty(),
                     serieId = serie.id, serieImagen = serie.imagen,
                 )
-            }.sortedBy { it.capitulo }
-            val numero = capitulos.firstOrNull()?.temporada ?: clave.toIntOrNull() ?: 0
-            if (capitulos.isEmpty()) null
-            else Temporada(numero, nombres[numero]?.takeIf { it.isNotBlank() } ?: "Temporada $numero", capitulos)
+            }
+        }.distinctBy { it.id }
+        return capitulos.groupBy { it.temporada }.map { (numero, lista) ->
+            Temporada(numero, nombres[numero]?.takeIf { it.isNotBlank() } ?: "Temporada $numero", lista.sortedBy { it.capitulo })
         }.sortedBy { it.numero }
     }
 
@@ -414,6 +415,10 @@ class Proveedor(val credenciales: Credenciales) {
         private val VACIOS = setOf("null", "n/a", "none", "0")
 
         private fun esNumero(id: String) = id.isNotEmpty() && id.all { it in '0'..'9' }
+
+        /** «Ana, Ana, Leo» → «Ana, Leo». */
+        private fun sinRepetir(nombres: String) =
+            nombres.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
 
         private fun direccionWeb(texto: String) =
             texto.takeIf { it.length <= 4096 && (it.startsWith("https://") || it.startsWith("http://")) }.orEmpty()

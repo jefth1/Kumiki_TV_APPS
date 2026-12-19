@@ -19,7 +19,7 @@ class FichaTest {
 
     @Test fun `lee descripcion, calificacion y trailer de una pelicula`() {
         servidor.responder = { 200 to """{"info":{"plot":"Un faro apagado.","genre":"Misterio","releasedate":"2024-05-02",
-            "rating":"7.8","cast":"Ana Ruiz, Leo Paz","director":"Eva Sol","duration_secs":6720,"youtube_trailer":"abcDEF12_-3",
+            "rating":"7.8","cast":"Ana Ruiz, Leo Paz","director":"Eva Sol, Eva Sol","duration_secs":6720,"youtube_trailer":"abcDEF12_-3",
             "backdrop_path":["https://img/fondo.jpg"],"cover_big":"https://img/grande.jpg","mpaa_rating":"PG-13"},"movie_data":{}}""" }
         val f = proveedor().detalle(pelicula).ficha
         assertTrue(servidor.pedidos.single().endsWith("action=get_vod_info&vod_id=9"))
@@ -32,6 +32,7 @@ class FichaTest {
         assertEquals("https://img/grande.jpg", f.imagen)
         assertEquals("PG-13", f.clasificacion)
         assertEquals("Ana Ruiz, Leo Paz", f.reparto)
+        assertEquals("Eva Sol", f.direccion)
     }
 
     @Test fun `sin ficha del proveedor queda lo del catalogo`() {

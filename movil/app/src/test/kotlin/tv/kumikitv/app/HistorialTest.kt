@@ -61,9 +61,16 @@ class HistorialTest {
         assertNull(h.siguienteDe(Elemento(Tipo.SERIE, "5", "Faro", "", "")))
     }
 
-    @Test fun `quitar una serie no toca a las demas`() {
-        val h = Historial().anotar(cap(1, 1), 20 * min, 50 * min, null, 1).anotar(cap(1, 1, "6"), 20 * min, 50 * min, null, 2)
-        assertEquals(listOf("Faro 5"), h.quitar(h.seguirViendo.first()).seguirViendo.map { it.elemento.serie })
+    @Test fun `quitar una serie la oculta sin borrar lo visto ni tocar a las demas`() {
+        var h = Historial().anotar(cap(1, 1), 20 * min, 50 * min, null, 1)
+            .anotar(cap(1, 1, "6"), 49 * min, 50 * min, cap(1, 2, "6"), 2)
+        h = h.quitar(h.seguirViendo.first())
+        assertEquals(listOf("Faro 5"), h.seguirViendo.map { it.elemento.serie })
+        assertTrue(h.de(cap(1, 1, "6"))!!.visto)
+        assertEquals("Parte 2", h.siguienteDe(Elemento(Tipo.SERIE, "6", "Faro", "", ""))!!.elemento.nombre)
+        // Si la vuelve a poner, regresa a la fila.
+        h = h.anotar(cap(1, 2, "6"), 5 * min, 50 * min, null, 3)
+        assertEquals(listOf("Faro 6", "Faro 5"), h.seguirViendo.map { it.elemento.serie })
     }
 
     @Test fun `los canales van del mas reciente al mas antiguo, sin repetir`() {

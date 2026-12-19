@@ -85,6 +85,7 @@ internal fun PantallaFicha(modelo: Modelo, elemento: Elemento) {
                             Text(if (serie) "Cargando capítulos…" else "Cargando la ficha…", color = Tinta.suave)
                         }
                         if (ficha.sinopsis.isNotBlank()) Sinopsis(ficha.sinopsis)
+                        else if (estado is EstadoFicha.Lista) Text("Sin descripción por ahora.", color = Tinta.suave)
                         Creditos(ficha, serie)
                         if (serie && estado is EstadoFicha.Lista && temporada == null) {
                             Text("Esta serie todavía no tiene capítulos disponibles.", color = Tinta.suave)
@@ -260,7 +261,7 @@ private fun SelectorTemporadas(temporadas: List<Temporada>, activa: Temporada, e
             Box(Modifier.clip(MaterialTheme.shapes.small).background(if (seleccionada) Tinta.lila else Tinta.realce)
                 .selectable(seleccionada, role = Role.Tab) { elegir(t) }
                 .heightIn(min = 48.dp).padding(horizontal = 14.dp), Alignment.Center) {
-                Text("Temporada ${t.numero}", color = if (seleccionada) Tinta.fondo else Tinta.papel,
+                Text(if (t.numero == 0) "Especiales" else "Temporada ${t.numero}", color = if (seleccionada) Tinta.fondo else Tinta.papel,
                     style = MaterialTheme.typography.labelLarge)
             }
         }

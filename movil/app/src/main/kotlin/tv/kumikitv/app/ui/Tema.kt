@@ -10,8 +10,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tv.kumikitv.app.R
@@ -29,14 +27,11 @@ object Tinta {
     val error = Color(0xFFFF9D94)
 }
 
-@OptIn(ExperimentalTextApi::class)
-private fun geist(peso: FontWeight) = Font(
-    R.font.geist, weight = peso,
-    variationSettings = FontVariation.Settings(FontVariation.weight(peso.weight)),
-)
-
+// Un archivo por peso, sacados de la Geist variable: los pesos de una tipografía variable se pierden
+// en algunos Android (los anteriores a 8 y la versión optimizada en Android 16).
 val Geist = FontFamily(
-    geist(FontWeight.Normal), geist(FontWeight.Medium), geist(FontWeight.SemiBold), geist(FontWeight.Bold),
+    Font(R.font.geist_normal, FontWeight.Normal), Font(R.font.geist_media, FontWeight.Medium),
+    Font(R.font.geist_seminegrita, FontWeight.SemiBold), Font(R.font.geist_negrita, FontWeight.Bold),
 )
 val GeistMono = FontFamily(Font(R.font.geist_mono))
 

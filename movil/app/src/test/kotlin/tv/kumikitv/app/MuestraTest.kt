@@ -167,7 +167,6 @@ class MuestraTest {
         captura("21-a-medias")
         app.onNodeWithContentDescription(opciones).performClick()
         app.onNodeWithText("Quitar de Seguir viendo").performClick()
-        app.onNodeWithText("Quitar").performClick()
         app.onNodeWithContentDescription(opciones).assertDoesNotExist()
         seccion("Inicio")
         app.onNodeWithText("Guardianes de la costa").assertExists()
