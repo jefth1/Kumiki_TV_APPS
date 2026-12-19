@@ -33,6 +33,7 @@ Las versiones de prueba se instalan aparte de la oficial: su identificador es `t
 2. Ten listo `keystore.properties` en esta carpeta, con `archivo`, `clave` y `alias`. Ni ese archivo ni la llave van en el repositorio.
 3. Corre las pruebas y `./gradlew :app:assembleRelease`.
 4. Crea la etiqueta `movil-vX.Y.Z` y adjunta el APK a la versión en GitHub.
+5. Cuando quieras que les llegue a los clientes: `./version.sh kumikiTV-X.Y.Z.apk "Qué cambió"` y sube `version.json` a `main`. Las apps instaladas (1.1.0 o más nueva) lo consultan al abrirse, descargan la versión por Wi-Fi y muestran el aviso. Android siempre pide confirmar.
 
 Todas las versiones deben firmarse con la misma llave. Si cambia o se pierde, Android no deja actualizar la app ya instalada.
 

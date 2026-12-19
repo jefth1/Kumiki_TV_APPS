@@ -20,6 +20,9 @@ android {
         targetSdk = 36
         versionCode = 101
         versionName = "1.0.1"
+        // Dónde mirar si hay una versión nueva (ver README). Vacío: no busca. Las de prueba no se actualizan
+        // con la oficial; para probarlo: -Pversiones=http://mi-computadora:8000/version.json
+        manifestPlaceholders["versiones"] = providers.gradleProperty("versiones").getOrElse("")
     }
     signingConfigs {
         if (!llave.isEmpty) create("oficial") {
@@ -36,6 +39,8 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("oficial")
+            manifestPlaceholders["versiones"] =
+                "https://raw.githubusercontent.com/jefth1/Kumiki_TV_APPS/main/movil/version.json"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -44,6 +49,7 @@ android {
         // llave de prueba: se instala encima de la versión de prueba sin borrar la sesión.
         create("rapida") {
             initWith(getByName("release"))
+            manifestPlaceholders["versiones"] = providers.gradleProperty("versiones").getOrElse("")
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".prueba"
             versionNameSuffix = "-prueba"

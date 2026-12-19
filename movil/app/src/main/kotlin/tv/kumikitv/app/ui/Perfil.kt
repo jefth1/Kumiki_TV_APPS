@@ -115,6 +115,8 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
                 }
             }
 
+            AlDia(modelo)
+
             Seccion("Aplicación") {
                 val (numero, prueba) = modelo.version.split("-", limit = 2).let { it[0] to (it.size > 1) }
                 Dato("Versión", if (prueba) "$numero (prueba)" else numero.ifEmpty { "—" })
