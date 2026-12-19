@@ -62,7 +62,8 @@ class TeleTest {
         }
     }
     private val cerca = CercaniaFalsa()
-    @get:Rule(order = 1) val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val aplicacion = AplicacionPorPrueba()
+    @get:Rule(order = 2) val app = createAndroidComposeRule<MainActivity>()
     private val servidor = ServidorFalso()
     private val muestra = Muestra(servidor)
     private val modelo get() = ViewModelProvider(app.activity)[Modelo::class.java]
@@ -550,5 +551,122 @@ class TeleTest {
         assertEquals("1:02:05", tiempo(3_725_000))
         assertEquals("0:00", tiempo(-5))
         assertEquals(listOf(10_000L, 30_000L, 60_000L), listOf(salto(0), salto(10), salto(40)))
+    }
+
+    @Test fun `actualizaciones con el control sin perder el foco`() {
+        entrar()
+        VersionFalsa(modelo, 999).use { version ->
+            app.runOnIdle { modelo.actualizador.revisar() }
+            app.waitUntilAtLeastOneExists(hasText("Ahora no"), 5_000)
+            reposo()
+            app.onNodeWithText("Inicio").assertIsFocused()
+            captura("version/aviso")
+            tecla(listOf(Key.DirectionDown))
+            assertTrue(foco(), "El faro" in foco())
+            atras()
+            tecla(listOf(Key.DirectionUp))
+            app.onNodeWithText("Actualizar").assertIsFocused()
+            tecla(listOf(Key.DirectionRight, Key.DirectionCenter))
+            app.onNodeWithText("Ahora no").assertDoesNotExist()
+            app.onNodeWithText("Inicio").assertIsFocused()
+            tecla(List(3) { Key.DirectionRight } + Key.DirectionDown)
+            app.onNodeWithText("Actualizar catálogo").assertIsFocused()
+            captura("version/cuenta")
+            val responder = servidor.responder
+            val espera = CountDownLatch(1)
+            servidor.responder = {
+                if ("get_live_streams" in it) { espera.await(12, TimeUnit.SECONDS); 500 to "" }
+                else responder(it)
+            }
+            tecla(listOf(Key.DirectionCenter))
+            app.onNodeWithText("Puedes seguir viendo", substring = true).assertIsDisplayed()
+            captura("version/en-curso")
+            espera.countDown()
+            hasta("fallo") { modelo.renovacion == Renovacion.FALLO }
+            reposo()
+            app.onNodeWithText("No se actualizó todo", substring = true).assertIsDisplayed()
+            captura("version/incompleto")
+            servidor.responder = responder
+            tecla(listOf(Key.DirectionCenter))
+            hasta("catálogo") { modelo.renovacion == Renovacion.LISTA }
+            reposo()
+            app.onNodeWithText("Listo.", substring = true).assertIsDisplayed()
+            app.onNodeWithText("Actualizar catálogo").assertIsFocused()
+            captura("version/listo")
+            version.falla = true
+            tecla(listOf(Key.DirectionRight, Key.DirectionCenter))
+            hasta("descarga") { modelo.actualizador.avance == .5f }
+            reposo()
+            app.onNodeWithText("Actualizando…").assertIsFocused()
+            captura("version/descarga")
+            version.continuar()
+            hasta("fallo") { modelo.actualizador.estado == Actualizador.Estado.FALLO }
+            reposo()
+            app.onNodeWithText("Actualizar").assertIsFocused()
+            captura("version/fallo")
+            version.falla = false
+            tecla(listOf(Key.DirectionCenter))
+            hasta("instalación") { modelo.actualizador.estado == Actualizador.Estado.LISTA }
+            reposo()
+            app.onNodeWithText("Actualizar").assertIsFocused()
+            version.comprobarInstalador()
+            captura("version/instalar")
+        }
+    }
+
+    @Test fun `actualizaciones al entrar y sin conexion`() {
+        VersionFalsa(modelo, 998).use { version ->
+            hasta("acceso") { modelo.pantalla is Pantalla.Entrar }
+            app.runOnIdle { modelo.actualizador.revisar() }
+            app.waitUntilAtLeastOneExists(hasText("Instalar versión nueva"), 5_000)
+            reposo()
+            app.onNodeWithText("Escribir mis datos").assertIsFocused()
+            tecla(listOf(Key.DirectionRight))
+            app.onNodeWithText("Instalar versión nueva").assertIsFocused()
+            captura("version/acceso")
+            tecla(listOf(Key.DirectionLeft, Key.DirectionCenter))
+            app.onAllNodes(hasSetTextAction())[0].assertIsFocused()
+            captura("version/formulario")
+            app.runOnIdle {
+                app.activity.setContent {
+                    TemaKumiki { Surface { SinConexionTele(modelo.actualizador, modelo::reanudar, modelo::salir) } }
+                }
+            }
+            app.waitUntilAtLeastOneExists(hasText("Entrar con otra cuenta"), 5_000)
+            reposo()
+            app.onNodeWithText("Reintentar").assertIsFocused()
+            tecla(listOf(Key.DirectionRight))
+            app.onNodeWithText("Instalar versión nueva").assertIsFocused()
+            captura("version/sin-conexion")
+            version.continuar()
+            tecla(listOf(Key.DirectionCenter))
+            hasta("instalación") { modelo.actualizador.estado == Actualizador.Estado.LISTA }
+            reposo()
+            version.comprobarInstalador()
+        }
+    }
+
+    @Test fun `actualizaciones por wifi y acceso al aviso desde el menu`() {
+        entrar(nueva = true)
+        VersionFalsa(modelo, 997, wifi = true).use { version ->
+            app.runOnIdle { modelo.actualizador.revisar() }
+            hasta("descarga automática") { modelo.actualizador.avance == .5f }
+            reposo()
+            app.onNodeWithText("Inicio").assertIsFocused()
+            tecla(listOf(Key.DirectionUp))
+            app.onNodeWithText("Actualizar").assertIsFocused()
+            captura("version/aviso-descarga")
+            version.continuar()
+            hasta("lista") { modelo.actualizador.estado == Actualizador.Estado.LISTA }
+            reposo()
+            app.onNodeWithText("Actualizar").assertIsFocused()
+            captura("version/aviso-lista")
+            tecla(listOf(Key.DirectionCenter))
+            version.comprobarInstalador()
+            tecla(listOf(Key.DirectionDown))
+            app.onNodeWithText("Inicio").assertIsFocused()
+            tecla(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionRight))
+            assertTrue(foco(), "Noticias 24" in foco())
+        }
     }
 }

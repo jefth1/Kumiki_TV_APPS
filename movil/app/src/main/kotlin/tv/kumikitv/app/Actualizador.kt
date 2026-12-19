@@ -59,12 +59,15 @@ class Actualizador internal constructor(private val app: Application, private va
     var pospuesta by mutableStateOf(false)
         private set
 
+    /** La persona ya tocó «Actualizar»: al terminar la descarga se abre el instalador. Por Wi-Fi puede empezar sin pedirlo. */
+    var pedida by mutableStateOf(false)
+        private set
+
     private val carpeta = File(app.cacheDir, "actualizacion")
     private val instalada = app.packageManager.getPackageInfo(app.packageName, 0).let(PackageInfoCompat::getLongVersionCode)
     private var revision: Job? = null
     private var revisada: Long? = null
     private var descarga: Job? = null
-    private var instalarAlTerminar = false
 
     /** Se puede llamar cada vez que la app vuelve a la pantalla: solo pregunta de vez en cuando. */
     fun revisar() {
@@ -86,7 +89,7 @@ class Actualizador internal constructor(private val app: Application, private va
             descarga?.cancel()
             nueva = hallada
             pospuesta = false
-            instalarAlTerminar = false
+            pedida = false
             estado = Estado.PENDIENTE
             if (hallada == null) return@launch
             if (withContext(Dispatchers.IO) { valida(hallada) }) estado = Estado.LISTA
@@ -98,7 +101,7 @@ class Actualizador internal constructor(private val app: Application, private va
     /** El botón «Actualizar». Si todavía no se descarga, lo hace y sigue solo. */
     fun actualizar() {
         val version = nueva ?: return
-        instalarAlTerminar = true
+        pedida = true
         when (estado) {
             Estado.DESCARGANDO -> Unit
             Estado.PENDIENTE, Estado.FALLO -> descargar(version)
@@ -121,7 +124,7 @@ class Actualizador internal constructor(private val app: Application, private va
                 }
             }
             estado = if (bien) Estado.LISTA else Estado.FALLO
-            if (bien && instalarAlTerminar) instalar(version)
+            if (bien && pedida) instalar(version)
         }
     }
 
@@ -169,6 +172,7 @@ class Actualizador internal constructor(private val app: Application, private va
     private fun instalar(version: VersionNueva) {
         // Android puede vaciar la memoria temporal cuando falta espacio.
         if (!destino(version).exists()) return descargar(version)
+        pedida = false
         val uri = FileProvider.getUriForFile(app, "${app.packageName}.archivos", destino(version))
         val intento = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -18,8 +18,8 @@ android {
         applicationId = "tv.kumikitv.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 101
-        versionName = "1.0.1"
+        versionCode = 110
+        versionName = "1.1.0"
         // Dónde mirar si hay una versión nueva (ver README). Vacío: no busca. Las de prueba no se actualizan
         // con la oficial; para probarlo: -Pversiones=http://mi-computadora:8000/version.json
         manifestPlaceholders["versiones"] = providers.gradleProperty("versiones").getOrElse("")

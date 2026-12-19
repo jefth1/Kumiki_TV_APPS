@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
+import tv.kumikitv.app.Actualizador
 import tv.kumikitv.app.EsperaCelular
 import tv.kumikitv.app.Pantalla
 import tv.kumikitv.app.ui.*
@@ -98,21 +100,21 @@ internal fun CampoTele(
 
 /** Lo primero que se ofrece es el celular: con el control remoto, escribir un enlace y una contraseña cansa mucho. */
 @Composable
-internal fun EntrarTele(estado: Pantalla.Entrar, espera: EsperaCelular, alEntrar: (String, String, String) -> Unit) {
+internal fun EntrarTele(estado: Pantalla.Entrar, espera: EsperaCelular, actualizador: Actualizador, alEntrar: (String, String, String) -> Unit) {
     var aMano by rememberSaveable { mutableStateOf(false) }
     var errorDelFormulario by remember(estado) { mutableStateOf(false) }
     BackHandler(aMano && !estado.ocupado) {
         errorDelFormulario = estado.error != null
         aMano = false
     }
-    if (aMano) EscribirDatos(estado, alEntrar) else {
+    if (aMano) EscribirDatos(estado, actualizador, alEntrar) else {
         LifecycleStartEffect(espera) { espera.empezar(); onStopOrDispose { espera.parar() } }
-        ConCelular(if (errorDelFormulario) Pantalla.Entrar() else estado, espera.disponible, espera.codigo) { aMano = true }
+        ConCelular(if (errorDelFormulario) Pantalla.Entrar() else estado, espera.disponible, espera.codigo, actualizador) { aMano = true }
     }
 }
 
 @Composable
-internal fun ConCelular(estado: Pantalla.Entrar, disponible: Boolean, codigo: String?, escribir: () -> Unit) {
+internal fun ConCelular(estado: Pantalla.Entrar, disponible: Boolean, codigo: String?, actualizador: Actualizador? = null, escribir: () -> Unit) {
     val boton = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; boton.enfocar() }
     val densidad = LocalDensity.current
@@ -122,6 +124,7 @@ internal fun ConCelular(estado: Pantalla.Entrar, disponible: Boolean, codigo: St
             Paisaje(Modifier.matchParentSize())
             Spacer(Modifier.matchParentSize().background(Brush.horizontalGradient(
                 0f to Tinta.fondo, .51f to Tinta.fondo.copy(.87f), .68f to Color.Transparent)))
+            if (actualizador != null) AccesoVersion(actualizador, boton)
             Column(Modifier.padding(horizontal = MARGEN, vertical = MARGEN_ALTO)
                 .width(535.dp).fillMaxHeight().padding(vertical = 22.dp)) {
                 Marca()
@@ -193,7 +196,7 @@ private fun Paso(numero: Int, texto: AnnotatedString.Builder.() -> Unit) {
 }
 
 @Composable
-private fun EscribirDatos(estado: Pantalla.Entrar, alEntrar: (String, String, String) -> Unit) {
+private fun EscribirDatos(estado: Pantalla.Entrar, actualizador: Actualizador, alEntrar: (String, String, String) -> Unit) {
     var servidor by remember { mutableStateOf("") }
     var usuario by rememberSaveable { mutableStateOf("") }
     var clave by remember { mutableStateOf("") }
@@ -206,6 +209,7 @@ private fun EscribirDatos(estado: Pantalla.Entrar, alEntrar: (String, String, St
         Paisaje(Modifier.matchParentSize())
         Spacer(Modifier.matchParentSize().background(Brush.horizontalGradient(
             0f to Tinta.fondo, .45f to Tinta.fondo.copy(.73f), .68f to Color.Transparent)))
+        AccesoVersion(actualizador, campos.first())
         Column(Modifier.imePadding().padding(horizontal = MARGEN, vertical = MARGEN_ALTO).width(428.dp)
             .fillMaxHeight().verticalScroll(rememberScrollState()),
             Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
@@ -238,19 +242,29 @@ private fun EscribirDatos(estado: Pantalla.Entrar, alEntrar: (String, String, St
 }
 
 @Composable
-internal fun SinConexionTele(reintentar: () -> Unit, salir: () -> Unit) {
+internal fun SinConexionTele(actualizador: Actualizador, reintentar: () -> Unit, salir: () -> Unit) {
     val primero = remember { FocusRequester() }
+    val instalar = remember { FocusRequester() }
+    val derecha = if (actualizador.nueva == null) Modifier else Modifier.focusProperties { right = instalar }
     LaunchedEffect(Unit) { withFrameNanos { }; primero.enfocar() }
     Box(Modifier.fillMaxSize()) {
         Paisaje(Modifier.matchParentSize())
         Spacer(Modifier.matchParentSize().background(Brush.horizontalGradient(
             0f to Tinta.fondo, .45f to Tinta.fondo.copy(.73f), .68f to Color.Transparent)))
+        AccesoVersion(actualizador, primero, Modifier.focusRequester(instalar))
         Column(Modifier.align(Alignment.CenterStart).padding(MARGEN), Arrangement.spacedBy(16.dp)) {
             Marca()
             Text("No se pudo conectar", style = MaterialTheme.typography.headlineMedium)
             Text("Revisa tu internet e inténtalo otra vez.")
-            BotonTele("Reintentar", Simbolo.Reiniciar, Modifier.focusRequester(primero), alPulsar = reintentar)
-            BotonTele("Entrar con otra cuenta", Simbolo.Cuenta, alPulsar = salir)
+            BotonTele("Reintentar", Simbolo.Reiniciar, derecha.focusRequester(primero), alPulsar = reintentar)
+            BotonTele("Entrar con otra cuenta", Simbolo.Cuenta, derecha, alPulsar = salir)
         }
     }
+}
+
+
+@Composable
+private fun BoxScope.AccesoVersion(actualizador: Actualizador, volver: FocusRequester, modifier: Modifier = Modifier) {
+    VersionTele(actualizador, volver, modifier.align(Alignment.TopEnd)
+        .padding(horizontal = MARGEN, vertical = MARGEN_ALTO).width(300.dp), acceso = true)
 }

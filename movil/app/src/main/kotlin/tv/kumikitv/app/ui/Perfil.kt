@@ -45,12 +45,16 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
     LaunchedEffect(Unit) { modelo.actualizarCuenta() }
     var confirmar by remember { mutableStateOf(false) }
     val cuenta = modelo.cuenta
+    val desplazamiento = rememberScrollState()
+    LaunchedEffect(confirmar) {
+        if (confirmar) desplazamiento.scrollTo(desplazamiento.maxValue)
+    }
     ModalBottomSheet(
         onDismissRequest = cerrar, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Tinta.superficie, dragHandle = null,
     ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().verticalScroll(desplazamiento)
                 .padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -113,13 +117,16 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
                         color = if (modelo.errorCuenta != null) Tinta.aviso else Tinta.suave,
                         style = MaterialTheme.typography.bodySmall)
                 }
+                AlDia(modelo)
             }
-
-            AlDia(modelo)
 
             Seccion("Aplicación") {
                 val (numero, prueba) = modelo.version.split("-", limit = 2).let { it[0] to (it.size > 1) }
                 Dato("Versión", if (prueba) "$numero (prueba)" else numero.ifEmpty { "—" })
+                if (modelo.actualizador.nueva != null) {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Tinta.filete)
+                    AvisoVersion(modelo.actualizador, enPerfil = true)
+                }
                 Text(
                     "El audio usa FFmpeg (ffmpeg.org) bajo licencia LGPL 2.1, y Media3 bajo licencia Apache 2.0.",
                     Modifier.padding(top = 10.dp), color = Tinta.suave, style = MaterialTheme.typography.bodySmall,
@@ -133,11 +140,11 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
                 ) {
                     Text("Si cierras la sesión, tendrás que volver a ingresar los datos de tu cuenta.",
                         style = MaterialTheme.typography.bodyLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { cerrar(); modelo.salir() }, Modifier.weight(1f).heightIn(min = 48.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { cerrar(); modelo.salir() }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = MaterialTheme.shapes.medium,
                             colors = ButtonDefaults.buttonColors(Tinta.error, Tinta.fondo)) { Text("Cerrar sesión") }
-                        OutlinedButton(onClick = { confirmar = false }, Modifier.weight(1f).heightIn(min = 48.dp),
+                        OutlinedButton(onClick = { confirmar = false }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = MaterialTheme.shapes.medium) { Text("Cancelar") }
                     }
                 }

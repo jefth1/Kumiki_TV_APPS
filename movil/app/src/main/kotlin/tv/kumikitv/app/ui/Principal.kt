@@ -68,13 +68,7 @@ internal fun Principal(modelo: Modelo) {
             }
             if (compacto) Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
             Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                if (!modelo.actualizador.pospuesta) AvisoVersion(modelo.actualizador, Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
-                modelo.aviso?.let { aviso ->
-                    Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(aviso, Modifier.weight(1f), Tinta.aviso, style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = modelo::cerrarAviso) { Text("Entendido") }
-                    }
-                }
+                if (seccion != Seccion.INICIO) AvisoCuenta(modelo)
                 val animar = LocalAnimar.current
                 val entrada = remember(seccion) { Animatable(if (animar) .55f else 1f) }
                 LaunchedEffect(seccion, animar) {
@@ -102,6 +96,24 @@ internal fun Principal(modelo: Modelo) {
     }
     if (cuenta) Perfil(modelo) { cuenta = false }
     modelo.busquedaTele?.let { EntrarEnTele(it, modelo.cuenta?.conexionesMax, modelo::cerrarEntrarEnTele) }
+}
+
+@Composable
+internal fun AvisoCuenta(modelo: Modelo) {
+    val aviso = modelo.aviso ?: return
+    val margen = Modifier.padding(horizontal = 18.dp)
+    val boton = @Composable {
+        TextButton(onClick = modelo::cerrarAviso, Modifier.heightIn(min = 48.dp)) { Text("Entendido") }
+    }
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(margen, horizontalAlignment = Alignment.End) {
+            Text(aviso, color = Tinta.aviso, style = MaterialTheme.typography.bodyMedium)
+            boton()
+        }
+    } else Row(margen, verticalAlignment = Alignment.CenterVertically) {
+        Text(aviso, Modifier.weight(1f), Tinta.aviso, style = MaterialTheme.typography.bodyMedium)
+        boton()
+    }
 }
 
 private fun cantidad(modelo: Modelo): String? {

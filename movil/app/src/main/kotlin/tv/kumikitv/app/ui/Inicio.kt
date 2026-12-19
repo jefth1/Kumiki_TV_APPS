@@ -1,5 +1,6 @@
 package tv.kumikitv.app.ui
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,17 @@ internal fun Inicio(modelo: Modelo, compacto: Boolean, alDesplazar: (Boolean) ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Marca()
                 BotonCuenta(cuenta)
+            }
+        }
+        if (modelo.aviso != null) item("cuenta") { AvisoCuenta(modelo) }
+        item("version") {
+            val actualizador = modelo.actualizador
+            val mostrar = actualizador.nueva != null && !actualizador.pospuesta
+            val animar = LocalAnimar.current
+            AnimatedVisibility(mostrar,
+                enter = if (animar) expandVertically(expandFrom = Alignment.Top) + fadeIn() else EnterTransition.None,
+                exit = if (animar) shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut() else ExitTransition.None) {
+                AvisoVersion(actualizador)
             }
         }
         if (pendientes.isNotEmpty()) item("pendientes") {

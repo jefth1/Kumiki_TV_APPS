@@ -8,6 +8,9 @@ import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
 import android.graphics.Bitmap
+import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -23,6 +26,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import tv.kumikitv.app.BusquedaTele.Estado
+import tv.kumikitv.app.ui.SinConexion
 import tv.kumikitv.app.ui.LocalAnimar
 import tv.kumikitv.app.ui.PasosTele
 import org.robolectric.RuntimeEnvironment
@@ -54,7 +58,8 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w392dp-h850dp-port-xhdpi")
 class PerfilTest {
-    @get:Rule val app = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val aplicacion = AplicacionPorPrueba()
+    @get:Rule(order = 1) val app = createAndroidComposeRule<MainActivity>()
     private val servidor = ServidorFalso()
 
     @After fun cerrar() = servidor.close()
@@ -225,6 +230,128 @@ class PerfilTest {
             pantallas = 2
             ver(Estado.LISTO, "listo")
             app.onNodeWithText("una pantalla", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun `actualizaciones en inicio y perfil`() = actualizaciones(1f)
+
+    @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
+    fun `actualizaciones con letra grande`() = actualizaciones(2f)
+
+    private fun actualizaciones(escala: Float) {
+        entrarCon(23)
+        val modelo = ViewModelProvider(app.activity)[Modelo::class.java]
+        fun ver(nombre: String) {
+            app.mainClock.advanceTimeBy(600)
+            captura("version/$escala-$nombre")
+        }
+        fun mostrar(texto: String) = app.onNodeWithText(texto, substring = true).performScrollTo().assertIsDisplayed()
+        fun anunciar(texto: String) {
+            esperar(texto)
+            assertEquals(LiveRegionMode.Polite, mostrar(texto).fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        }
+        VersionFalsa(modelo, 990 + escala.toInt()).use { version ->
+            app.runOnIdle {
+                modelo.cerrarAviso()
+                RuntimeEnvironment.setFontScale(escala)
+                modelo.actualizador.revisar()
+            }
+            esperar("Ahora no")
+            ver("pendiente")
+            version.falla = true
+            app.onNodeWithText("Actualizar").performScrollTo().performClick()
+            app.waitForIdle()
+            assertEquals(Actualizador.Estado.DESCARGANDO, modelo.actualizador.estado)
+            esperar("Descargando")
+            app.waitUntil(8_000) { app.waitForIdle(); modelo.actualizador.avance == .5f }
+            anunciar("Descargando")
+            ver("descarga")
+            version.continuar()
+            anunciar("No se pudo actualizar")
+            ver("fallo")
+            mostrar("Ahora no").performClick()
+            app.waitUntilDoesNotExist(hasText("Ahora no"), 5_000)
+            ver("pospuesta")
+            app.onNodeWithContentDescription("Tu cuenta").performClick()
+            esperar("Actualizar catálogo")
+            mostrar("Actualizar catálogo")
+            ver("catalogo")
+            val responder = servidor.responder
+            val espera = CountDownLatch(1)
+            servidor.responder = {
+                if ("get_live_streams" in it) { espera.await(12, TimeUnit.SECONDS); 500 to "" }
+                else responder(it)
+            }
+            mostrar("Actualizar catálogo").performClick()
+            anunciar("Puedes seguir viendo")
+            ver("en-curso")
+            espera.countDown()
+            anunciar("No se actualizó todo")
+            ver("incompleto")
+            servidor.responder = responder
+            mostrar("Actualizar catálogo").performClick()
+            anunciar("Listo.")
+            ver("listo")
+            version.falla = false
+            app.onNodeWithText("Actualizar").performScrollTo().assertIsDisplayed()
+            ver("reintento")
+            app.onNodeWithText("Actualizar").performScrollTo().performClick()
+            anunciar("Lista para instalar")
+            version.comprobarInstalador()
+            mostrar("El audio")
+            ver("instalar")
+            mostrar("Cerrar sesión").performClick()
+            mostrar("Cancelar").performClick()
+            app.onNodeWithContentDescription("Cerrar perfil").performScrollTo().performClick()
+            app.waitUntilDoesNotExist(hasText("Cerrar sesión"), 5_000)
+            assertEquals(null, modelo.renovacion)
+            app.onNodeWithText("Ahora no").assertDoesNotExist()
+        }
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
+    fun `actualizaciones al entrar y sin conexion`() {
+        val modelo = ViewModelProvider(app.activity)[Modelo::class.java]
+        VersionFalsa(modelo, 998).use { version ->
+            esperar("Entra a kumikiTV")
+            app.runOnIdle { modelo.actualizador.revisar() }
+            esperar("Instalar versión nueva")
+            val instalar = app.onNodeWithText("Instalar versión nueva de kumikiTV")
+            instalar.performScrollTo().assertIsDisplayed()
+            captura("version/entrar")
+            app.runOnIdle {
+                app.activity.setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                        TemaKumiki { Surface { SinConexion(Pantalla.SinConexion("No se pudo contactar con el servidor. Revisa tu internet y la dirección."), modelo) } }
+                    }
+                }
+            }
+            esperar("Entrar con otra cuenta")
+            instalar.performScrollTo().assertIsDisplayed()
+            captura("version/sin-conexion")
+            version.continuar()
+            instalar.performClick()
+            esperar("Lista para instalar")
+            version.comprobarInstalador()
+        }
+    }
+
+    @Test fun `actualizaciones por wifi desde el aviso de inicio`() {
+        entrarCon(23)
+        val modelo = ViewModelProvider(app.activity)[Modelo::class.java]
+        VersionFalsa(modelo, 997, wifi = true).use { version ->
+            app.runOnIdle { modelo.cerrarAviso(); modelo.actualizador.revisar() }
+            esperar("Descargando")
+            app.waitUntil(8_000) { app.waitForIdle(); modelo.actualizador.avance == .5f }
+            esperar("Ahora no")
+            app.mainClock.advanceTimeBy(500)
+            captura("version/wifi")
+            version.continuar()
+            esperar("Lista para instalar")
+            captura("version/lista")
+            app.onNodeWithText("Actualizar").performClick()
+            app.waitForIdle()
+            version.comprobarInstalador()
         }
     }
 }

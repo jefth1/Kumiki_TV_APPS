@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import tv.kumikitv.app.Actualizador
 import tv.kumikitv.app.Modelo
 import tv.kumikitv.app.Pantalla
 import tv.kumikitv.app.esTele
@@ -65,12 +66,8 @@ fun App(modelo: Modelo) {
                         if (tele) Text("Conectando…") else CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
                     }
                 }
-                is Pantalla.Entrar -> if (tele) EntrarTele(pantalla, modelo.espera, modelo::entrar) else Entrar(pantalla, modelo::entrar)
-                is Pantalla.SinConexion -> if (tele) SinConexionTele(modelo::reanudar, modelo::salir) else Centro {
-                    Marca()
-                    Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)
-                    TextButton(onClick = modelo::salir) { Text("Entrar con otra cuenta") }
-                }
+                is Pantalla.Entrar -> if (tele) EntrarTele(pantalla, modelo.espera, modelo.actualizador, modelo::entrar) else Entrar(pantalla, modelo.actualizador, modelo::entrar)
+                is Pantalla.SinConexion -> if (tele) SinConexionTele(modelo.actualizador, modelo::reanudar, modelo::salir) else SinConexion(pantalla, modelo)
                 Pantalla.Catalogo -> if (tele) Capa(modelo.viendo == null && modelo.detalle == null && modelo.trailer == null) { PrincipalTele(modelo) }
                     else Principal(modelo)
             }
@@ -97,6 +94,14 @@ fun App(modelo: Modelo) {
 private fun Modifier.tapado(si: Boolean) = if (si) clearAndSetSemantics {} else this
 
 @Composable
+internal fun SinConexion(pantalla: Pantalla.SinConexion, modelo: Modelo) = Centro {
+    Marca()
+    Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)
+    TextButton(onClick = modelo::salir) { Text("Entrar con otra cuenta") }
+    VersionAcceso(modelo.actualizador)
+}
+
+@Composable
 internal fun Centro(contenido: @Composable () -> Unit) = Column(
     Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -110,7 +115,7 @@ fun Mensaje(texto: String, boton: String, alPulsar: () -> Unit) {
 }
 
 @Composable
-private fun Entrar(estado: Pantalla.Entrar, alEntrar: (String, String, String) -> Unit) {
+private fun Entrar(estado: Pantalla.Entrar, actualizador: Actualizador, alEntrar: (String, String, String) -> Unit) {
     var servidor by rememberSaveable { mutableStateOf("") }
     var usuario by rememberSaveable { mutableStateOf("") }
     // Sin rememberSaveable: la contraseña no debe escribirse en el estado guardado del sistema.
@@ -178,6 +183,7 @@ private fun Entrar(estado: Pantalla.Entrar, alEntrar: (String, String, String) -
                 Button(onClick = enviar, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium, enabled = !estado.ocupado) {
                     Text(if (estado.ocupado) "Entrando…" else if (sinCifrar) "Entrar de todos modos" else "Entrar")
                 }
+                VersionAcceso(actualizador)
             }
         }
     }

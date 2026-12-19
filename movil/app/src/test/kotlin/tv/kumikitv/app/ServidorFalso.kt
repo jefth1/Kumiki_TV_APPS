@@ -13,6 +13,7 @@ class ServidorFalso : AutoCloseable {
 
     /** Imágenes o videos, si la prueba los necesita; null para responder con [responder]. */
     @Volatile var imagen: (String) -> ByteArray? = { null }
+    @Volatile var aMitad: (() -> Unit)? = null
     @Volatile var responder: (String) -> Pair<Int, String> = { 200 to "{}" }
 
     init {
@@ -35,7 +36,14 @@ class ServidorFalso : AutoCloseable {
         val bytes = foto ?: cuerpo.toByteArray()
         it.getOutputStream().run {
             write("HTTP/1.1 $codigo X\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            write(bytes)
+            val pausa = aMitad
+            if (foto == null || pausa == null) write(bytes) else {
+                val mitad = bytes.size / 2
+                write(bytes, 0, mitad)
+                flush()
+                pausa()
+                write(bytes, mitad, bytes.size - mitad)
+            }
             flush()
         }
     }

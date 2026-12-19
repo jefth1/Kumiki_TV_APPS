@@ -54,6 +54,9 @@ internal fun PrincipalTele(modelo: Modelo) {
     }
     Column(Modifier.fillMaxSize().background(Tinta.fondo)
         .padding(horizontal = MARGEN, vertical = MARGEN_ALTO)) {
+        if (seccion == SeccionTele.INICIO) {
+            VersionTele(modelo.actualizador, menu, Modifier.fillMaxWidth().padding(bottom = 8.dp), aviso = true)
+        }
         Row(Modifier.fillMaxWidth().onFocusChanged { enMenu = it.hasFocus }.focusRestorer(menu).focusGroup(),
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Marca()
@@ -78,14 +81,6 @@ internal fun PrincipalTele(modelo: Modelo) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f), Tinta.aviso)
                     BotonTele("Entendido", null) { menu.enfocar(); modelo.cerrarAviso() }
-                }
-            }
-            val actualizador = modelo.actualizador
-            if (!actualizador.pospuesta) actualizador.nueva?.let {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Text("Hay una versión nueva de kumikiTV (${it.nombre}). ${actualizador.detalle.orEmpty()}", Modifier.weight(1f), Tinta.lila)
-                    BotonTele("Actualizar", Simbolo.Listo, alPulsar = actualizador::actualizar)
-                    BotonTele("Ahora no", null) { menu.enfocar(); actualizador.posponer() }
                 }
             }
             posiciones.SaveableStateProvider(seccion.name) {
@@ -194,29 +189,41 @@ private fun CuentaTele(modelo: Modelo, menu: FocusRequester) {
     DisposableEffect(Unit) { onDispose { modelo.olvidarRenovacion() } }
     BackHandler(confirmar) { accion.enfocar(); confirmar = false }
     Box(Modifier.fillMaxSize()) {
-        Paisaje(Modifier.matchParentSize())
-        Column(Modifier.width(476.dp).align(Alignment.CenterStart).background(Tinta.fondo.copy(.87f), MaterialTheme.shapes.medium)
-            .padding(24.dp), Arrangement.spacedBy(12.dp)) {
-            Rotulo("TU CUENTA")
-            if (cuenta != null) {
-                Text(cuenta.plazo(), style = MaterialTheme.typography.headlineMedium)
-                Text("${cuenta.usuario}   ·   ${cuenta.estadoLegible}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (cuenta.conexionesMax != null) Text("Pantallas en uso   ${cuenta.conexionesActivas ?: 0} de ${cuenta.conexionesMax}")
+        val fondo = Modifier.align(Alignment.BottomEnd).fillMaxWidth().fillMaxHeight(.54f)
+        Paisaje(fondo)
+        Spacer(fondo.background(Brush.verticalGradient(0f to Tinta.fondo, .32f to Tinta.fondo.copy(0f))))
+        val catalogo = remember { FocusRequester() }
+        Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.width(446.dp).background(Tinta.fondo.copy(.91f), MaterialTheme.shapes.medium)
+                .padding(18.dp), Arrangement.spacedBy(8.dp)) {
+                Rotulo("SERVICIO")
+                if (cuenta != null) {
+                    Text(cuenta.plazo(), style = MaterialTheme.typography.headlineMedium)
+                    Text("${cuenta.usuario}   ·   ${cuenta.estadoLegible}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (cuenta.conexionesMax != null) Text("Pantallas en uso   ${cuenta.conexionesActivas ?: 0} de ${cuenta.conexionesMax}")
+                }
+                if (modelo.errorCuenta != null) Text("No se pudo actualizar la cuenta.", color = Tinta.aviso)
+                HorizontalDivider(color = Tinta.filete)
+                if (confirmar) Text("Si cierras sesión, tendrás que volver a escribir tus datos.")
+                else {
+                    Text(modelo.renovacion.texto, Modifier.anunciar(),
+                        color = if (modelo.renovacion == Renovacion.FALLO) Tinta.aviso else Tinta.suave)
+                    BotonTele("Actualizar catálogo", if (modelo.renovacion == Renovacion.LISTA) Simbolo.Listo else Simbolo.Reiniciar,
+                        Modifier.focusRequester(catalogo).focusProperties { left = menu }, alPulsar = modelo::actualizarCatalogo)
+                    HorizontalDivider(color = Tinta.filete)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BotonTele(if (confirmar) "Cancelar" else "Cerrar sesión", if (confirmar) Simbolo.Volver else Simbolo.Cerrar,
+                        Modifier.focusRequester(accion).focusProperties { left = menu }) { confirmar = !confirmar }
+                    if (confirmar) BotonTele("Sí, cerrar sesión", Simbolo.Cerrar) { modelo.salir() }
+                    else if (modelo.errorCuenta != null) BotonTele("Reintentar", Simbolo.Reiniciar) { accion.enfocar(); modelo.actualizarCuenta() }
+                }
             }
-            Text("Versión ${modelo.version}", color = Tinta.suave)
-            modelo.renovacion.texto?.let { Text(it, color = if (modelo.renovacion == Renovacion.FALLO) Tinta.aviso else Tinta.suave) }
-            if (modelo.errorCuenta != null) Text("No se pudo actualizar la cuenta.", color = Tinta.aviso)
-            HorizontalDivider(color = Tinta.filete)
-            if (!confirmar) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BotonTele("Actualizar catálogo", Simbolo.Reiniciar, Modifier.focusProperties { left = menu }, alPulsar = modelo::actualizarCatalogo)
-                modelo.actualizador.nueva?.let { BotonTele("Instalar versión ${it.nombre}", Simbolo.Listo, alPulsar = modelo.actualizador::actualizar) }
-            }
-            if (confirmar) Text("Si cierras sesión, tendrás que volver a escribir tus datos.")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BotonTele(if (confirmar) "Cancelar" else "Cerrar sesión", if (confirmar) Simbolo.Volver else Simbolo.Cerrar,
-                    Modifier.focusRequester(accion).focusProperties { left = menu }) { confirmar = !confirmar }
-                if (confirmar) BotonTele("Sí, cerrar sesión", Simbolo.Cerrar) { modelo.salir() }
-                else if (modelo.errorCuenta != null) BotonTele("Reintentar", Simbolo.Reiniciar) { accion.enfocar(); modelo.actualizarCuenta() }
+            if (!confirmar) Column(Modifier.weight(1f).background(Tinta.fondo.copy(.91f), MaterialTheme.shapes.medium)
+                .padding(18.dp), Arrangement.spacedBy(8.dp)) {
+                Rotulo("APLICACIÓN")
+                Text("Versión ${modelo.version}", color = Tinta.suave)
+                VersionTele(modelo.actualizador, catalogo, Modifier.fillMaxWidth())
             }
         }
     }
