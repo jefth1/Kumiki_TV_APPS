@@ -16,6 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +71,20 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
 
             if (cuenta != null) Vigencia(cuenta)
 
+            Surface(onClick = { cerrar(); modelo.entrarEnTele() }, shape = MaterialTheme.shapes.medium,
+                color = Tinta.realce, modifier = Modifier.fillMaxWidth().semantics { role = Role.Button }) {
+                Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Icono(Simbolo.Tv, Modifier.size(26.dp), Tinta.lila)
+                    Column(Modifier.weight(1f)) {
+                        Text("Entrar en una tele", style = MaterialTheme.typography.titleMedium, color = Tinta.papel)
+                        Text("Usa tu cuenta del celular.", color = Tinta.suave,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Icono(Simbolo.Adelante, Modifier.size(20.dp), Tinta.lila)
+                }
+            }
+
             Seccion("Servicio") {
                 if (cuenta == null) {
                     Text("Todavía no hay datos de la cuenta.", color = Tinta.suave)
@@ -96,9 +114,6 @@ internal fun Perfil(modelo: Modelo, cerrar: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
-
-            Button(onClick = { cerrar(); modelo.entrarEnTele() }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = MaterialTheme.shapes.medium) { Text("Entrar en una tele") }
 
             Seccion("Aplicación") {
                 val (numero, prueba) = modelo.version.split("-", limit = 2).let { it[0] to (it.size > 1) }
@@ -199,6 +214,13 @@ private fun Seccion(titulo: String, contenido: @Composable ColumnScope.() -> Uni
 
 @Composable
 private fun Dato(nombre: String, valor: String) {
+    if (LocalConfiguration.current.screenWidthDp < 380 * LocalDensity.current.fontScale) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text(nombre, color = Tinta.suave, style = MaterialTheme.typography.bodyMedium)
+            Text(valor, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(nombre, Modifier.weight(1f), color = Tinta.suave, style = MaterialTheme.typography.bodyMedium)

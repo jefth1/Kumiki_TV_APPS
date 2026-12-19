@@ -7,6 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -491,6 +494,48 @@ class TeleTest {
         hasta("el catálogo") { modelo.pantalla == Pantalla.Catalogo }
         reposo()
         assertEquals("Al entrar ya no espera a nadie", null, cerca.puerto)
+    }
+
+    @Test fun `la alternativa conserva el foco en cada paso y al volver del formulario`() {
+        escribirDatos()
+        app.onNodeWithText("Atrás para usar tu celular").assertIsDisplayed()
+        tecla(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
+        app.onNodeWithText("Escribe la dirección del servidor.").assertIsDisplayed()
+        atras()
+        app.onNodeWithText("Escribe la dirección del servidor.").assertDoesNotExist()
+        app.onNodeWithText("Escribir mis datos").assertIsFocused()
+        captura("acceso/regreso")
+        var escala by mutableFloatStateOf(1f)
+        var disponible by mutableStateOf(false)
+        var codigo by mutableStateOf<String?>(null)
+        var estado by mutableStateOf(Pantalla.Entrar())
+        app.runOnIdle {
+            app.activity.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, escala)) {
+                    TemaKumiki { Surface { ConCelular(estado, disponible, codigo) {} } }
+                }
+            }
+        }
+        fun ver(nombre: String) {
+            reposo()
+            app.onNodeWithText("Escribir mis datos").assertIsDisplayed().assertIsFocused()
+            captura("acceso/${escala}-$nombre")
+        }
+        for (tamano in listOf(1f, 2f)) {
+            escala = tamano
+            disponible = false
+            estado = Pantalla.Entrar()
+            ver("sin-red")
+            disponible = true
+            ver("esperando")
+            codigo = "078529"
+            ver("numeros")
+            codigo = null
+            estado = Pantalla.Entrar(ocupado = true)
+            ver("entrando")
+            estado = Pantalla.Entrar(error = "No se pudo contactar con el servidor. Revisa tu internet y la dirección.")
+            ver("error")
+        }
     }
 
     @Test fun `tiempos y saltos`() {

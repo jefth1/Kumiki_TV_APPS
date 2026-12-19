@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,7 +53,8 @@ internal fun Enfocable(
     fuente: MutableInteractionSource = remember { MutableInteractionSource() },
     contenido: @Composable BoxScope.(Boolean) -> Unit,
 ) {
-    val foco by fuente.collectIsFocusedAsState()
+    // Al volver, Android puede dar el foco antes de que se empiecen a recibir las interacciones.
+    var foco by remember { mutableStateOf(false) }
     val tamano by animateFloatAsState(if (foco) 1f else 1f / escala,
         tween(105), label = "Foco")
     val memoria = LocalMemoria.current
@@ -63,7 +63,10 @@ internal fun Enfocable(
     Box(modifier.graphicsLayer { scaleX = tamano; scaleY = tamano }.clip(forma)
         .then(if (foco) Modifier.border(4.dp, Tinta.papel, forma) else Modifier)
         .then(if (nombre == null) Modifier else Modifier.semantics { contentDescription = nombre })
-        .focusRequester(propio).onFocusChanged { if (it.isFocused && memoria.anota) memoria.ultimo = propio }
+        .focusRequester(propio).onFocusChanged {
+            foco = it.hasFocus
+            if (it.isFocused && memoria.anota) memoria.ultimo = propio
+        }
         .then(if (alPulsar != null) Modifier.clickable(fuente, indication = null, onClick = alPulsar) else Modifier), propagateMinConstraints = true) { contenido(foco) }
 }
 
