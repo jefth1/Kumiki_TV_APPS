@@ -4,7 +4,7 @@ Las aplicaciones de kumikiTV para ver TV en vivo, películas y series con tu cue
 
 | Dónde se ve | Carpeta | Estado |
 | --- | --- | --- |
-| Celular Android | [`movil/`](movil/) | **1.0.1** · [Descargar](https://github.com/jefth1/Kumikli_TV_APPS/releases/latest) |
+| Celular Android | [`movil/`](movil/) | **1.0.1** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/latest) |
 | PC | [`pc/`](pc/) | 0.1.0 beta. Probada en Linux; en Windows falta probarla |
 | Smart TV Samsung y LG | [`smart-tv/`](smart-tv/) | Por hacer |
 
@@ -19,7 +19,7 @@ Las capturas usan un catálogo inventado. Las aplicaciones no incluyen canales, 
 
 ## Instalar en el celular
 
-1. Desde el celular, abre [la última versión](https://github.com/jefth1/Kumikli_TV_APPS/releases/latest) y descarga el archivo `.apk`.
+1. Desde el celular, abre [la última versión](https://github.com/jefth1/Kumiki_TV_APPS/releases/latest) y descarga el archivo `.apk`.
 2. Ábrelo. Si Android lo pide, permite instalar aplicaciones desde tu navegador.
 3. Entra con el servidor, el usuario y la contraseña de tu cuenta.
 

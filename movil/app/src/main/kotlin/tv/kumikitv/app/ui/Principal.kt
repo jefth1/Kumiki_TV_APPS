@@ -100,6 +100,7 @@ internal fun Principal(modelo: Modelo) {
         }
     }
     if (cuenta) Perfil(modelo) { cuenta = false }
+    modelo.busquedaTele?.let { EntrarEnTele(it, modelo.cuenta?.conexionesMax, modelo::cerrarEntrarEnTele) }
 }
 
 private fun cantidad(modelo: Modelo): String? {

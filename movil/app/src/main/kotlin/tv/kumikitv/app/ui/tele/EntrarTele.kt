@@ -1,5 +1,7 @@
 package tv.kumikitv.app.ui.tele
 
+import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -27,6 +29,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tv.kumikitv.app.EsperaCelular
 import tv.kumikitv.app.Pantalla
 import tv.kumikitv.app.ui.*
 
@@ -82,8 +85,40 @@ internal fun CampoTele(
     }
 }
 
+/** Lo primero que se ofrece es el celular: con el control remoto, escribir un enlace y una contraseña cansa mucho. */
 @Composable
-internal fun EntrarTele(estado: Pantalla.Entrar, alEntrar: (String, String, String) -> Unit) {
+internal fun EntrarTele(estado: Pantalla.Entrar, espera: EsperaCelular, alEntrar: (String, String, String) -> Unit) {
+    var aMano by rememberSaveable { mutableStateOf(false) }
+    BackHandler(aMano && !estado.ocupado) { aMano = false }
+    if (aMano) EscribirDatos(estado, alEntrar) else {
+        LifecycleStartEffect(espera) { espera.empezar(); onStopOrDispose { espera.parar() } }
+        ConCelular(estado, espera.disponible, espera.codigo) { aMano = true }
+    }
+}
+
+@Composable
+internal fun ConCelular(estado: Pantalla.Entrar, disponible: Boolean, codigo: String?, escribir: () -> Unit) {
+    val boton = remember { FocusRequester() }
+    LaunchedEffect(Unit) { withFrameNanos { }; boton.enfocar() }
+    Column(Modifier.fillMaxSize().padding(horizontal = MARGEN, vertical = MARGEN_ALTO), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+        Marca()
+        Text("Entra con tu celular", style = MaterialTheme.typography.headlineMedium)
+        if (estado.ocupado) Text("Entrando…")
+        else if (codigo != null) {
+            Text("Escribe estos números en tu celular")
+            Text(codigo.chunked(3).joinToString(" "), fontFamily = GeistMono, fontSize = 64.sp)
+        } else if (disponible) {
+            Text("1. Abre kumikiTV en tu celular, en este mismo Wi-Fi.")
+            Text("2. Toca tu cuenta y luego «Entrar en una tele».")
+            Text("3. Escribe ahí los números que salgan aquí.")
+        } else Text("Conecta esta tele al mismo Wi-Fi que tu celular.")
+        estado.error?.let { Text(it, color = Tinta.error) }
+        BotonTele("Escribir mis datos", Simbolo.Clave, Modifier.focusRequester(boton), alPulsar = escribir)
+    }
+}
+
+@Composable
+private fun EscribirDatos(estado: Pantalla.Entrar, alEntrar: (String, String, String) -> Unit) {
     var servidor by remember { mutableStateOf("") }
     var usuario by rememberSaveable { mutableStateOf("") }
     var clave by remember { mutableStateOf("") }

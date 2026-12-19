@@ -65,7 +65,7 @@ fun App(modelo: Modelo) {
                         if (tele) Text("Conectando…") else CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
                     }
                 }
-                is Pantalla.Entrar -> if (tele) EntrarTele(pantalla, modelo::entrar) else Entrar(pantalla, modelo::entrar)
+                is Pantalla.Entrar -> if (tele) EntrarTele(pantalla, modelo.espera, modelo::entrar) else Entrar(pantalla, modelo::entrar)
                 is Pantalla.SinConexion -> if (tele) SinConexionTele(modelo::reanudar, modelo::salir) else Centro {
                     Marca()
                     Mensaje(pantalla.mensaje, "Reintentar", modelo::reanudar)

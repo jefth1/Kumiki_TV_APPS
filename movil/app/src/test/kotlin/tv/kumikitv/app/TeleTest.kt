@@ -39,6 +39,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tv.kumikitv.app.datos.ArchivoHistorial
 import tv.kumikitv.app.datos.Credenciales
+import tv.kumikitv.app.datos.EnlaceCelular
 import tv.kumikitv.app.datos.Tipo
 import tv.kumikitv.app.ui.TemaKumiki
 import tv.kumikitv.app.ui.Transmision
@@ -52,8 +53,12 @@ import tv.kumikitv.app.ui.tele.*
 class TeleTest {
     // Antes de abrir la pantalla: una tele no tiene modo táctil, y con él Android no da foco.
     @get:Rule(order = 0) val sinTacto = object : ExternalResource() {
-        override fun before() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        override fun before() {
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+            Cercania.crear = { cerca }
+        }
     }
+    private val cerca = CercaniaFalsa()
     @get:Rule(order = 1) val app = createAndroidComposeRule<MainActivity>()
     private val servidor = ServidorFalso()
     private val muestra = Muestra(servidor)
@@ -192,9 +197,17 @@ class TeleTest {
         reposo()
     }
 
-    @Test fun `entrar con el control`() {
+    /** Lo primero es el celular; el formulario queda a un OK. */
+    private fun escribirDatos() {
         hasta("entrar") { modelo.pantalla is Pantalla.Entrar }
+        app.waitUntilAtLeastOneExists(hasText("Escribir mis datos"), 5_000)
+        reposo()
+        tecla(listOf(Key.DirectionCenter))
         app.waitUntilAtLeastOneExists(hasSetTextAction(), 5_000)
+    }
+
+    @Test fun `entrar con el control`() {
+        escribirDatos()
         reposo()
         app.onAllNodes(hasSetTextAction())[0].assertIsFocused()
         captura("11-entrar")
@@ -402,8 +415,7 @@ class TeleTest {
     }
 
     @Test fun `escribir los tres datos y entrar`() {
-        hasta("entrar") { modelo.pantalla is Pantalla.Entrar }
-        app.waitUntilAtLeastOneExists(hasSetTextAction(), 5_000)
+        escribirDatos()
         reposo()
         val campos = app.onAllNodes(hasSetTextAction())
         tecla(listOf(Key.DirectionCenter))
@@ -457,6 +469,28 @@ class TeleTest {
         app.onNodeWithText("Volver al video").assertDoesNotExist()
         tecla(listOf(Key.DirectionUp))
         assertEquals("Canal Puerto", modelo.viendo?.nombre)
+    }
+
+    @Test fun `entra con la cuenta del celular sin escribir nada en la tele`() {
+        hasta("entrar") { modelo.pantalla is Pantalla.Entrar }
+        reposo()
+        hasta("que la tele espere") { cerca.puerto != null && modelo.espera.disponible }
+        reposo()
+        app.onNodeWithText("Escribir mis datos").assertExists()
+        assertTrue("Foco al abrir: ${foco()}", "Escribir mis datos" in foco())
+        captura("27-entrar-celular")
+        EnlaceCelular.conectar("127.0.0.1", cerca.puerto!!).use { celular ->
+            hasta("los números") { modelo.espera.codigo != null }
+            reposo()
+            val codigo = modelo.espera.codigo!!
+            app.onNodeWithText(codigo.chunked(3).joinToString(" ")).assertExists()
+            captura("28-entrar-codigo")
+            celular.enviar(codigo, Credenciales.desde(servidor.url, "ana", "secreta"))
+            assertTrue(celular.recibida())
+        }
+        hasta("el catálogo") { modelo.pantalla == Pantalla.Catalogo }
+        reposo()
+        assertEquals("Al entrar ya no espera a nadie", null, cerca.puerto)
     }
 
     @Test fun `tiempos y saltos`() {

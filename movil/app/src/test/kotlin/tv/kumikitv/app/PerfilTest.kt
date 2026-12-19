@@ -1,5 +1,12 @@
 package tv.kumikitv.app
 
+import tv.kumikitv.app.datos.EnlaceTele
+import tv.kumikitv.app.datos.Credenciales
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasSetTextAction
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -88,5 +95,32 @@ class PerfilTest {
         entrarCon(dias = 3)
         esperar("Tu cuenta vence en 3 días")
         captura("8-aviso-vence")
+    }
+
+    @Test fun `pasa la cuenta a una tele con los numeros que muestra`() {
+        val cerca = CercaniaFalsa()
+        Cercania.crear = { cerca }
+        val codigos = java.util.concurrent.LinkedBlockingQueue<String>()
+        val recibidas = java.util.concurrent.LinkedBlockingQueue<Credenciales>()
+        EnlaceTele({ if (it != null) codigos.put(it) }, recibidas::put).use { tele ->
+            entrarCon(dias = 23)
+            app.onNodeWithContentDescription("Tu cuenta").performClick()
+            esperar("días restantes")
+            app.onNodeWithText("Entrar en una tele").performScrollTo().performClick()
+            esperar("Buscando tu tele")
+            captura("8-tele-buscando")
+            cerca.aparece(tele.puerto)
+            app.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
+            val codigo = codigos.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!
+            app.onNode(hasSetTextAction()).performTextInput(if (codigo == "111111") "222222" else "111111")
+            esperar("no coinciden")
+            captura("8-tele-error")
+            assertTrue(recibidas.isEmpty())
+            app.onNode(hasSetTextAction()).performTextReplacement(codigo)
+            esperar("Tu tele está entrando")
+            captura("8-tele-listo")
+            assertEquals("secreta", recibidas.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!.clave)
+        }
+        assertFalse("Al terminar deja de buscar", cerca.buscando)
     }
 }

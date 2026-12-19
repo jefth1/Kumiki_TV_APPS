@@ -93,6 +93,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     /** Aparte del ciclo de la pantalla, y de uno en uno: lo último que se vio se guarda aunque se cierre la app. */
     private val escritura = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
 
+    /** En la tele: entrar con la cuenta que ya está en un celular. */
+    val espera = EsperaCelular(app, viewModelScope) { entrar(it.servidor, it.usuario, it.clave) }
+    /** En el celular: la búsqueda de teles, mientras está abierta. */
+    var busquedaTele by mutableStateOf<BusquedaTele?>(null)
+        private set
+
     private val escucha: Reproduccion.Escucha = object : Reproduccion.Escucha {
         override fun alAvanzar(elemento: Elemento, posicion: Long, duracion: Long, siguiente: Elemento?) =
             recordar(historial.anotar(elemento, posicion, duracion, siguiente, System.currentTimeMillis()))
@@ -221,6 +227,15 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 cargas[otro]?.join()
             }
         }
+    }
+
+    fun entrarEnTele() {
+        busquedaTele = BusquedaTele(getApplication(), viewModelScope) { proveedor?.credenciales }
+    }
+
+    fun cerrarEntrarEnTele() {
+        busquedaTele?.parar()
+        busquedaTele = null
     }
 
     private fun avisoVencimiento(cuenta: Cuenta?): String? {
@@ -471,6 +486,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     fun salir() {
+        cerrarEntrarEnTele()
         precarga?.cancel()
         reproduccion.detener()
         enVivo.liberar()
