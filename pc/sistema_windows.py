@@ -1,4 +1,4 @@
-"""Lo que en Windows funciona distinto: ventana del vídeo, control de mpv y credenciales."""
+"""Lo que en Windows funciona distinto: ventana del video, control de mpv y credenciales."""
 import ctypes
 import _winapi
 from ctypes import wintypes
@@ -7,7 +7,7 @@ GENERICO_LEER_ESCRIBIR = 0x80000000 | 0x40000000
 SOLAPADO = 0x40000000  # FILE_FLAG_OVERLAPPED: permite esperar con límite de tiempo
 
 
-# ---------------------------------------------------------------- ventana del vídeo
+# ---------------------------------------------------------------- ventana del video
 def hwnd(ventana):
     """Identificador nativo (HWND) de una ventana de GDK, para incrustar mpv."""
     if not ventana.ensure_native():

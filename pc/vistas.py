@@ -404,6 +404,7 @@ class VistasMixin:
         vista, lista = self._vista, self._rejilla
         if self._en_reproductor or self._detalle_actual:
             return
+        self._focos[vista] = getattr(self.get_focus(), "llave", None)
         if vista == "Inicio" and self._scroll is not None:
             self._lugares["Inicio"] = self._scroll.get_vadjustment().get_value()
         elif vista in SECCIONES and lista is not None and lista.datos and lista.get_mapped():

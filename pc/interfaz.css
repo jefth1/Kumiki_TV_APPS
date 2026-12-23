@@ -663,6 +663,33 @@ button.pista .icono { color: @accent; }
 dialog box,
 messagedialog box { background-color: transparent; }
 
-messagedialog .titlebar { background-color: @bg; }
+dialog .titlebar,
+dialog headerbar,
+messagedialog .titlebar {
+  background-color: @bg;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: @text;
+  padding: 6px 8px;
+}
+
+dialog .titlebar .title { font-size: 16px; font-weight: 600; }
+
+dialog button.titlebutton {
+  background: none;
+  border: none;
+  border-radius: 99px;
+  color: @muted;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 0;
+}
+
+dialog button.titlebutton:hover { background-color: @raised; color: @text; }
+
+dialog .dialog-action-area { margin: 0 20px 20px; }
+
+dialog .dialog-action-area button { margin-left: 10px; }
 
 messagedialog label { font-size: 16px; }

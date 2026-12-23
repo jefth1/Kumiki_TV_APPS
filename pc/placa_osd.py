@@ -97,7 +97,7 @@ def placa_canal(ancho, alto, row, actual, siguiente, categoria=""):
                          ancla=6))
         if siguiente:
             tam3 = 30 * s
-            despues = _cortar(f"Después  {_hora(siguiente['start'])}  "
+            despues = _cortar(f"Después, {_hora(siguiente['start'])}  ·  "
                               f"{siguiente.get('title') or ''}", w - 2 * pad, tam3)
             ev.append(_texto(x + pad, y + 202 * s, despues, tam3, APAGADO))
     else:
@@ -136,17 +136,18 @@ def panel_canales(ancho, alto, canales, indice, epg, titulo="Canales"):
             ev.append(_rect(x + 14 * s, fy + 2 * s, w - 28 * s, fila_h - 4 * s, PAPEL,
                             radio=16 * s))
         numero = str(row.get("num") or "")
-        ev.append(_texto(x + pad + 96 * s, fy + 20 * s, numero, 36 * s,
-                         SOBRE_PAPEL if foco else SUAVE, MONO, ancla=9))
+        medio = fy + fila_h / 2
+        ev.append(_texto(x + pad + 96 * s, medio, numero, 34 * s,
+                         SOBRE_PAPEL if foco else SUAVE, MONO, ancla=6))
         actual = epg.get(row.get("stream_id"))
         sub = (actual.get("title") if actual else "") or ""
-        ev.append(_texto(x + pad + 124 * s, fy + (14 if sub else 28) * s,
+        ev.append(_texto(x + pad + 124 * s, medio - (15 * s if sub else 0),
                          _cortar(row.get("name") or "Canal", w - 2 * pad - 140 * s, 38 * s),
-                         38 * s, FONDO if foco else PAPEL, negrita=True))
+                         38 * s, FONDO if foco else PAPEL, negrita=True, ancla=4))
         if sub:
-            ev.append(_texto(x + pad + 124 * s, fy + 56 * s,
+            ev.append(_texto(x + pad + 124 * s, medio + 22 * s,
                              _cortar(sub, w - 2 * pad - 140 * s, 26 * s), 26 * s,
-                             SOBRE_PAPEL if foco else APAGADO))
+                             SOBRE_PAPEL if foco else APAGADO, ancla=4))
     ev.append(_texto(x + pad, y + h - 22 * s,
                      "↑ ↓ elegir   ·   Enter ver   ·   Esc cerrar", 26 * s, SUAVE, ancla=1))
     ev.append(_texto(x + w - pad, y + h - 22 * s, f"{indice + 1} de {total}", 26 * s,

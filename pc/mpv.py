@@ -224,7 +224,7 @@ class MpvPlayer:
         return self.command("loadfile", url, "replace")
 
     def osd(self, ident, ass, ancho, alto):
-        """Dibuja eventos ASS sobre el vídeo (la única capa posible sobre mpv)."""
+        """Dibuja eventos ASS sobre el video (la única capa posible sobre mpv)."""
         return self.batch([{"name": "osd-overlay", "id": int(ident), "format": "ass-events",
                             "data": ass, "res_x": int(ancho), "res_y": int(alto),
                             "z": 10}])[0]

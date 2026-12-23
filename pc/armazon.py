@@ -559,6 +559,11 @@ class ArmazonMixin:
     def _limpiar(self):
         """Quita la pantalla actual. `self._cambio` dice cómo entra la siguiente."""
         self._anotar_lugar()
+        foco = self.get_focus()
+        if self._con_teclado() and (self._en_reproductor or foco is None
+                                    or foco.is_ancestor(self.escenario)):
+            # Antes de pintarse (120) y ya con medidas (110): la foto del cambio sale con su foco.
+            GLib.idle_add(self._recibir_foco, priority=115)
         tipo, self._cambio = self._cambio, "vista"
         heroe, self._heroe = self._heroe, None
         if self._en_reproductor:
@@ -674,9 +679,35 @@ class ArmazonMixin:
         self.set_focus_visible(si)
         poner_clase(self, "teclado", si)
 
+    def _con_teclado(self):
+        return self.get_style_context().has_class("teclado")
+
+    def _recibir_foco(self):
+        """Con teclado, cada pantalla recibe el foco: donde se quedó o en lo principal."""
+        if self.get_focus() is not None or self._en_reproductor or not self._con_teclado():
+            return False
+        if self._rejilla in RejillaVirtual.por_acomodar:
+            GLib.timeout_add(30, self._recibir_foco)
+        elif self._detalle_actual:
+            self._f_acciones.get_children()[0].grab_focus()
+        else:
+            llave = self._focos.get(self._vista)
+            tarjeta = self._buscar_llave(self.content, llave) if llave else None
+            if tarjeta is not None:
+                tarjeta.grab_focus()
+            else:
+                self._enfocar_contenido()
+        return False
+
+    def _buscar_llave(self, raiz, llave):
+        if getattr(raiz, "llave", None) == llave:
+            return raiz
+        hijos = raiz.get_children() if isinstance(raiz, Gtk.Container) else ()
+        return next(filter(None, (self._buscar_llave(h, llave) for h in hijos)), None)
+
     def _foco_nuevo(self, _ventana, widget):
         """Desliza lo necesario para que se vea lo que recibe el foco."""
-        if widget is None or not self.get_style_context().has_class("teclado"):
+        if widget is None or not self._con_teclado():
             return
         GLib.idle_add(self._mostrar_foco, widget)
 
@@ -719,6 +750,13 @@ class ArmazonMixin:
             return True
         return False
 
+    def _enfocar_aviso(self):
+        """El aviso de versión nueva queda entre la barra y el contenido."""
+        if self._aviso.get_visible() and self._aviso_boton.get_sensitive():
+            self._aviso_boton.grab_focus()
+            return True
+        return False
+
     def _flechas(self, evento):
         """Todo se recorre con flechas, también entre la barra y el contenido."""
         nombre = Gdk.keyval_name(evento.keyval) or ""
@@ -742,8 +780,12 @@ class ArmazonMixin:
             return self._enfocar_contenido()
         if foco is barra or foco.is_ancestor(barra):
             if nombre == "Down":
-                return self._enfocar_contenido()
+                return self._enfocar_aviso() or self._enfocar_contenido()
             return barra.child_focus(sentido) or True
+        if foco.is_ancestor(self._aviso):
+            if nombre in ("Up", "Down"):
+                return self._enfocar_barra() if nombre == "Up" else self._enfocar_contenido()
+            return self._aviso.child_focus(sentido) or True
         if not foco.is_ancestor(self.escenario):
             return False
         if en_lista:
@@ -753,10 +795,10 @@ class ArmazonMixin:
             if nombre == "Up":
                 if self.banda.get_visible() and self.banda.child_focus(Gtk.DirectionType.TAB_FORWARD):
                     return True
-                return self._enfocar_barra()
+                return self._enfocar_aviso() or self._enfocar_barra()
             return True
         if self.escenario.child_focus(sentido):
             return True
         if nombre == "Up":
-            return self._enfocar_barra()
+            return self._enfocar_aviso() or self._enfocar_barra()
         return True

@@ -77,7 +77,7 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
         self._scroll = self._rejilla = self._riel = self._cine = self._zona_busqueda = None
         self._banda_sub = None
         self._consulta = ""
-        self.filtros, self._lugares = {}, {}
+        self.filtros, self._lugares, self._focos = {}, {}, {}
         self._ignorar_busqueda = False
         self._search_timer = self._toast_timer = None
 
@@ -182,9 +182,11 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
         if self.escenario.cambio is not None:
             return True         # a media animación no: se intenta en un momento
         self._escala_id = None
-        alto = self.get_size()[1]  # sin las sombras de la decoración
-        factor = round(max(1.0, min(1.6, alto / medidas.ALTO_DISENO)) * 20) / 20
-        compacto = alto < BAJA
+        ancho, alto = self.get_size()  # sin las sombras de la decoración
+        justo = max(1.0, min(1.6, alto / medidas.ALTO_DISENO, ancho / 1060))
+        # Con margen: la barra crece con la escala y movería la medida de regreso, sin parar.
+        factor = medidas.factor if abs(justo - medidas.factor) < 0.04 else round(justo * 20) / 20
+        compacto = alto < BAJA + (24 if self._compacto else 0)
         if factor == medidas.factor and compacto == self._compacto:
             return False
         self._compacto = compacto
@@ -648,6 +650,7 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
                 ("Enter", "Abrir o ver"),
                 ("Esc", "Volver"),
                 ("Ctrl K", "Buscar"),
+                ("Menú", "Opciones de lo que dejaste a medias"),
                 ("F11", "Pantalla completa"),
             ]), ("En TV en vivo", [
                 ("146  Enter", "Ir directo a un canal"),

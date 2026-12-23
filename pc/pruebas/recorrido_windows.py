@@ -101,7 +101,7 @@ class App:
         esperar(lambda: ventana_de(self.proc.pid)[0], 30)
         if lista:
             esperar(lista, 30)
-        time.sleep(2)  # lo que tarda en pintarse
+        time.sleep(3)  # la bienvenida y su cambio a la primera pantalla
         self.hwnd, self.rect = ventana_de(self.proc.pid)
         revisar(self.proc.poll() is None and self.hwnd is not None,
                 f"la app abre su ventana ({vista or 'inicio'}) {self.rect}")
@@ -144,6 +144,18 @@ def abrir_sesion():
             "recupera la misma sesión")
 
 
+def guardado(campo):
+    """Lo que la app ya escribió en el estado de la cuenta."""
+    for archivo in DATOS.glob("*.json"):
+        try:
+            datos = json.loads(archivo.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(datos, dict) and campo in datos:
+            return datos[campo]
+    return None
+
+
 def vistas(pedidos):
     with App():
         foto("1-acceso")
@@ -151,7 +163,8 @@ def vistas(pedidos):
     with App(lista=lambda: "/cartel.jpg" in pedidos):
         foto("2-inicio")
         revisar("/cartel.jpg" in pedidos, "entra sola con la sesión guardada y pide carátulas")
-    for numero, vista in enumerate(("live", "movie", "detail:movie:1", "account"), 3):
+    for numero, vista in enumerate(("live", "movie", "series", "detail:movie:1", "detail:series:1",
+                                    "account"), 3):
         pedidos.clear()
         with App(vista, lambda: "/player_api.php" in pedidos):
             time.sleep(1)
@@ -171,6 +184,27 @@ def pelicula(pedidos):
             user32.SetCursorPos((x0 + x1) // 2 + paso, (y0 + y1) // 2 + paso)
             time.sleep(0.4)
         foto("2-controles")
+        limpio = centro(ImageGrab.grab(), app.rect, 12)
+        tecla(0x41)  # A: menú de audio, encima del video
+        time.sleep(0.8)
+        menu = centro(foto("2b-menu-de-audio"), app.rect, 12)
+        cambio = ImageChops.difference(menu, limpio).convert("L").point(lambda v: 255 * (v > 60))
+        revisar(cambio.getbbox() is not None, f"se abre el menú de audio {cambio.getbbox()}")
+        for codigo in (0x28, 0x28, 0x0D):  # abajo, abajo, Enter: el segundo audio
+            tecla(codigo)
+            time.sleep(0.2)
+        revisar(esperar(lambda: guardado("idioma_audio") == "spa", 5),
+                f"cambia el audio y lo recuerda ({guardado('idioma_audio')})")
+        tecla(0x53)  # S: subtítulos
+        time.sleep(0.8)
+        foto("2c-menu-de-subtitulos")
+        for codigo in (0x26, 0x0D):  # arriba: el último, en inglés
+            tecla(codigo)
+            time.sleep(0.2)
+        revisar(esperar(lambda: guardado("idioma_sub") == "eng", 5),
+                f"cambia los subtítulos y los recuerda ({guardado('idioma_sub')})")
+        time.sleep(1)
+        foto("2d-con-subtitulos")
         tecla(0x20)  # espacio: pausa
         time.sleep(1.2)
         a = centro(ImageGrab.grab(), app.rect)
@@ -198,8 +232,7 @@ def pelicula(pedidos):
         revisar(esperar(lambda: procesos_mpv() == 0, 6), "salir del reproductor cierra mpv")
         time.sleep(1)
         foto("5-regreso")
-    estados = [json.loads(p.read_text(encoding="utf-8")) for p in DATOS.glob("*.json")]
-    revisar(any("movie:1" in e.get("progreso", {}) for e in estados), "guarda el progreso")
+    revisar("movie:1" in (guardado("progreso") or {}), "guarda el progreso")
 
 
 def canal(pedidos):
@@ -238,7 +271,7 @@ def boton_claro(app):
     for y in range(0, imagen.height, 3):
         racha = 0
         for x in range(imagen.width):
-            if all(abs(a - b) < 6 for a, b in zip(imagen.getpixel((x, y)), (0xEF, 0xEE, 0xEA))):
+            if all(abs(a - b) < 6 for a, b in zip(imagen.getpixel((x, y)), (0xC0, 0xAD, 0xFF))):
                 racha += 1
                 if racha > mejor[0]:
                     mejor = (racha, x0 + x - racha // 2, y0 + y)

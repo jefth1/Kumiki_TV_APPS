@@ -174,7 +174,7 @@ class PlacaCanal(Gtk.Button, _ConEpg):
 
     def __init__(self, row, al_ver):
         Gtk.Button.__init__(self)
-        self.row = row
+        self.row, self.llave = row, clave("live", row)
         clases(self, "tarjeta placa-canal")
         self.set_size_request(e(self.ANCHO), -1)
         self.connect("clicked", lambda _w: al_ver(self.row))

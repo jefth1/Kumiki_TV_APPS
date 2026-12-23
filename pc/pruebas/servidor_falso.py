@@ -35,7 +35,10 @@ def _catalogo():
              "stop_timestamp": ahora + 900},
             {"title": "Fútbol", "start_timestamp": ahora + 900, "stop_timestamp": ahora + 4500}]},
         "get_vod_info": {"info": {"plot": "Una película inventada.", "duration": "00:01:30"}},
-        "get_series_info": {"info": {}, "episodes": {}},
+        "get_series_info": {"info": {"plot": "Una serie inventada."}, "episodes": {
+            "1": [{"id": str(500 + n), "episode_num": n, "title": f"Capítulo de prueba {n}",
+                   "container_extension": "mkv", "info": {"duration_secs": 1500}}
+                  for n in range(1, 5)]}},
         None: {"user_info": {"auth": 1, "status": "Active", "username": USUARIO,
                              "exp_date": str(ahora + 30 * 86400),
                              "allowed_output_formats": ["ts"]}},

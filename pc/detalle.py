@@ -7,7 +7,7 @@ from gi.repository import Gdk, GLib, Gtk
 import carteles
 from armazon import MARGEN
 from carteles import FONDO, REALCE, Cartel
-from componentes import (Esqueleto, FilaEpisodio, TarjetaPoster, Tira, actualizar_boton, boton,
+from componentes import (Esqueleto, FilaEpisodio, Tira, actualizar_boton, boton,
                          caja, clases, entera, estado_error, estado_vacio, etiqueta, icono,
                          meter, poner_clase, portada, progreso)
 from medidas import e

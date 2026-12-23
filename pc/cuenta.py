@@ -234,10 +234,17 @@ class CuentaMixin:
         self._hilo(self.api.cuenta, listo, lambda mensaje: self._notificar(mensaje, "error"))
 
     def _preguntar(self, titulo, texto, accion):
-        dialogo = Gtk.MessageDialog(transient_for=self, modal=True, text=titulo, secondary_text=texto)
+        dialogo = Gtk.Dialog(title="", transient_for=self, modal=True, resizable=False)
+        cuerpo = caja(True, 10)
+        for lado, px in (("start", 28), ("end", 28), ("top", 12), ("bottom", 24)):
+            getattr(cuerpo, f"set_margin_{lado}")(e(px))
+        etiqueta(cuerpo, titulo, "seccion")
+        etiqueta(cuerpo, texto, "cuerpo", wrap=True, max_chars=46)
+        dialogo.get_content_area().add(cuerpo)
         dialogo.add_button("Cancelar", Gtk.ResponseType.CANCEL)
         clases(dialogo.add_button(accion, Gtk.ResponseType.OK), "peligro")
         dialogo.set_default_response(Gtk.ResponseType.CANCEL)
+        dialogo.show_all()
         si = dialogo.run() == Gtk.ResponseType.OK
         dialogo.destroy()
         return si
@@ -256,6 +263,7 @@ class CuentaMixin:
         self.info = {}
         self._olvidar_catalogo()
         self._lugares.clear()
+        self._focos.clear()
         self.filtros.clear()
         self._actualizar_chrome()
         self.account()

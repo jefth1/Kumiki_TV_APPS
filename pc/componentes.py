@@ -8,7 +8,7 @@ from carteles import REALCE, SUPERFICIE, LILA, Cartel, redondo
 from iconos import Icono
 from medidas import e
 from movimiento import Desplazamiento, activas, animar, salida
-from util import (duracion_desde_texto, duracion_legible, limpiar_titulo_episodio, anio_de,
+from util import (clave, duracion_desde_texto, duracion_legible, limpiar_titulo_episodio, anio_de,
                   rating, titulo_visible)
 
 FILETE = (52 / 255, 57 / 255, 96 / 255)     # #343960
@@ -349,7 +349,7 @@ class TarjetaPoster(Gtk.Button):
         return int((ancho - e(12)) * 1.5) + e(12 + 8 + 42 + 20)
 
     def poner(self, kind, row):
-        self.kind, self.row = kind, row
+        self.kind, self.row, self.llave = kind, row, clave(kind, row)
         titulo = titulo_visible(row, "Sin título")
         self.titulo.set_text(titulo)
         self.anio.set_text(anio_de(row))
@@ -367,6 +367,7 @@ class Pendiente(Gtk.Overlay):
     def __init__(self, item, al_seguir, al_ver, al_quitar):
         super().__init__()
         self.foco = tarjeta = clases(Gtk.Button(), "tarjeta")
+        tarjeta.llave = item["llave"]
         fila = caja(False, 16, margen=11)
         self.cartel = Cartel(item.get("cartel"), width=96, height=144, radius=10)
         meter(fila, self.cartel)
@@ -393,6 +394,9 @@ class Pendiente(Gtk.Overlay):
                             lambda v: (al_ver if v == "ver" else al_quitar)(item),
                             clase="icon", icono_nombre="mas",
                             tooltip=f"Opciones de {item['titulo']}")
+        # Con flechas se va de tarjeta en tarjeta; la tecla Menú abre estas opciones.
+        mas.set_can_focus(False)
+        tarjeta.connect("popup-menu", lambda _w: mas.clicked() or True)
         mas.set_halign(Gtk.Align.END)
         mas.set_valign(Gtk.Align.END)
         mas.set_margin_end(e(13))
@@ -459,6 +463,7 @@ class Tira(Gtk.Box):
             meter(dentro, icono("adelante", 20))
             b.add(dentro)
             b.connect("clicked", lambda _w: abrir())
+            b.set_can_focus(False)      # con flechas se va de tarjeta en tarjeta; a la sección, por la barra
             meter(cabecera, b)
         else:
             etiqueta(cabecera, titulo, "seccion")

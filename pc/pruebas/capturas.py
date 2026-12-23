@@ -33,6 +33,7 @@ class Recorrido:
         sesion.cargar = lambda: {"servidor": "https://muestra.test", "usuario": "sofia", "clave": "x"}
         fuentes.registrar()
         self.v = v = reproductor.Ventana()
+        v.unmaximize()
         v.resize(*[int(x) for x in tamano.split("x")])
         if cliente:
             normal = v._cargar_estado
@@ -76,7 +77,12 @@ class Recorrido:
             evento.key.window = self.v.get_window()
             evento.key.keyval = Gdk.keyval_from_name(nombre)
             evento.key.send_event = 1
-            if not self.v._tecla(self.v, evento.key):
+            foco = self.v.get_focus()
+            if self.v._tecla(self.v, evento.key):
+                pass
+            elif nombre == "Return" and isinstance(foco, Gtk.Button):
+                foco.clicked()      # una tecla inventada no trae teclado y GTK no la traduce
+            else:
                 self.v.activate_key(evento.key) or self.v.propagate_key_event(evento.key)
             self.esperar(0.06)
 
@@ -129,6 +135,85 @@ class Recorrido:
     def buscar(self):
         self.v.search.set_text("puerto")
 
+    # KUMIKITV_VIDEO=película.mkv: mpv de verdad, sin imagen ni sonido, para probar los controles.
+    def _con_video(self):
+        import mpv
+        import servicio
+        guion = Path(temporal.name) / "mpv"
+        guion.write_text('#!/bin/sh\nexec mpv --vo=null --ao=null --loop-file=inf "$@"\n')
+        guion.chmod(0o755)
+        mpv.buscar_mpv = lambda: str(guion)
+        servicio.Servicio.direccion = lambda *_: os.environ["KUMIKITV_VIDEO"]
+
+    def reproductor(self):
+        self._con_video()
+        self.v._reproducir("movie", self.v.rows["movie"][3])
+        self.esperar(1)
+
+    def envivo_reproductor(self):
+        self._con_video()
+        self.v._ver_canal(self.v.rows["live"][2])
+        self.esperar(1)
+
+    def capitulo(self):
+        self._con_video()
+        serie = self.v.rows["series"][4]
+        episodios = self.v.api.pedir("get_series_info", series_id=1)["episodes"]["2"]
+        self.v._reproducir("episode", dict(episodios[1], name=episodios[1]["title"], season="2"),
+                           serie=serie, temporada="2", episodios=episodios)
+        self.esperar(1)
+        self.v._siguiente_panel.show()
+
+    def fin(self):
+        self.v._fin_panel.show()
+
+    def pistas(self):
+        """Broadway no sabe acomodar menús: aquí solo se revisa lo que ofrecen y que cambian."""
+        Gtk.Menu.popup_at_widget = lambda *_: None
+        for tipo in ("audio", "sub"):
+            self.v._menu_pistas(tipo)
+            opciones = self.v._menu_abierto.get_children()
+            print(tipo, [(o.get_label(), o.get_active()) for o in opciones])
+            opciones[-1].activate()
+            self.esperar(0.4)
+            print("  →", [(p["lang"], p["selected"]) for p in self.v.player.tracks()
+                          if p["type"] == tipo])
+            self.v._menu_cerrado(None)
+
+    def _dialogo(self, nombre, abrir):
+        def tomar():
+            for ventana in Gtk.Window.list_toplevels():
+                if isinstance(ventana, Gtk.Dialog) and ventana.get_mapped():
+                    w = ventana.get_window()
+                    self.foto(f"ventana-{nombre}", Gdk.pixbuf_get_from_window(
+                        w, 0, 0, w.get_width(), w.get_height()))
+                    ventana.response(Gtk.ResponseType.CANCEL)
+            return False
+
+        GLib.timeout_add(700, tomar)
+        abrir()
+
+    def atajos(self):
+        self._dialogo("atajos", self.v._mostrar_atajos)
+
+    def salir(self):
+        self._dialogo("salir", self.v._cerrar_sesion)
+
+    def aviso(self):
+        self.v.go("Inicio")
+        self.v._version_revisada(dict(codigo=9, nombre="1.1", novedades=["Más rápida al buscar."],
+                                      archivo="https://x.test/a.exe", sha256="0", tamano=1), True, True)
+
+    def sin_conexion(self):
+        self.v._sin_conexion("El servidor tardó demasiado en responder. Revisa tu internet.")
+
+    def nada(self):
+        self.v.search.set_text("zzz")
+
+    def mis_canales(self):
+        self.v.state["envivo_cat"] = "favs"
+        self.v.go("TV en vivo")
+
     def acceso(self):
         self.v.api = None
         self.v._actualizar_chrome()
@@ -173,4 +258,4 @@ if __name__ == "__main__":
     todas = ["inicio", "envivo", "teclado", "peliculas", "medias", "lista", "pelicula", "serie",
              "buscar", "cuenta"]
     Recorrido(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "1280x840",
-              sys.argv[3:] or todas).recorrer()
+              sys.argv[3:] or todas, cliente=not os.getenv("KUMIKITV_NUEVO")).recorrer()
