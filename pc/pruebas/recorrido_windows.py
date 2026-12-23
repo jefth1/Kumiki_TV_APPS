@@ -223,7 +223,9 @@ def canal(pedidos):
         lista = foto("4-lista-de-canales")
         for nombre, imagen in (("la placa del canal", placa), ("la lista de canales", lista)):
             recorte = centro(limpio, app.rect, 8)
-            zona = ImageChops.difference(centro(imagen, app.rect, 8), recorte).getbbox()
+            # Con umbral: la compresión del video varía un poco de un cuadro a otro.
+            cambio = ImageChops.difference(centro(imagen, app.rect, 8), recorte).convert("L")
+            zona = cambio.point(lambda v: 255 if v > 40 else 0).getbbox()
             revisar(zona is not None and 200 < zona[2] - zona[0] < recorte.width * 0.8,
                     f"se ve {nombre} sobre el video {zona}")
 
