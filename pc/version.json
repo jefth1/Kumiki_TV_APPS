@@ -1,0 +1,11 @@
+{
+  "codigo": 1,
+  "nombre": "0.1.0 beta",
+  "novedades": [
+    "Primera versión para Windows."
+  ],
+  "archivo": "https://github.com/jefth1/Kumiki_TV_APPS/releases/download/pc-v0.1.0-beta/kumikiTV-0.1.0-beta-Windows.exe",
+  "pagina": "https://github.com/jefth1/Kumiki_TV_APPS/releases/tag/pc-v0.1.0-beta",
+  "sha256": "0b8d4070251d0965349b1f58c2b27e13be764a107aa674217fc179e422faddfd",
+  "tamano": 49614865
+}
