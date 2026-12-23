@@ -1,4 +1,6 @@
 """Vistas de detalle de película y serie."""
+import os
+
 from gi.repository import Gtk, Gdk
 
 from util import (clave, formatear_tiempo, rating, recortar, orden_value,
@@ -412,8 +414,13 @@ class DetalleMixin:
         uri = str(valor).strip()
         if not uri.startswith("http"):
             uri = "https://www.youtube.com/watch?v=" + uri
-        boton(parent, "Tráiler",
-              lambda: Gtk.show_uri_on_window(self, uri, Gdk.CURRENT_TIME),
+        def abrir():
+            if os.name == "nt":
+                os.startfile(uri)
+            else:
+                Gtk.show_uri_on_window(self, uri, Gdk.CURRENT_TIME)
+
+        boton(parent, "Tráiler", abrir,
               "ghost", icono_nombre="camera-video-symbolic")
 
     def _fila_ficha(self, parent, nombre, valor):

@@ -24,3 +24,7 @@ keystore.properties
 # Trabajo interno
 .claude/
 .impeccable/
+
+# Paquete de Windows
+pc/dist/
+pc/build/

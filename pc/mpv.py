@@ -1,4 +1,4 @@
-"""Control de mpv: incrustado en una ventana X11, con IPC JSON y parada limpia."""
+"""Control de mpv: incrustado en la ventana de la app, con IPC JSON y parada limpia."""
 import json
 import re
 import os
@@ -8,12 +8,26 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from comun import APP, ROOT
+
+WINDOWS = os.name == "nt"
+if WINDOWS:
+    import sistema_windows
 
 
 class MpvError(Exception):
     pass
+
+
+def buscar_mpv():
+    """El mpv que viene con la app (instalador de Windows) o el del sistema."""
+    if WINDOWS:
+        for local in (ROOT / "mpv" / "mpv.exe", ROOT / "mpv.exe"):
+            if local.exists():
+                return str(local)
+    return shutil.which("mpv")
 
 
 class MpvPlayer:
@@ -37,16 +51,14 @@ class MpvPlayer:
 
     def start(self, url, start=0, title=APP, live=False):
         self.stop()
-        mpv = shutil.which("mpv")
-        if not mpv:
-            local = Path(__file__).resolve().parent / "mpv.exe"
-            if local.exists():
-                mpv = str(local)
+        mpv = buscar_mpv()
         if not mpv:
             raise MpvError("mpv no está instalado. Instálalo para reproducir el contenido.")
         self.temp = Path(tempfile.mkdtemp(prefix="kumikitv-"))
         os.chmod(self.temp, 0o700)
-        self.socket_path = self.temp / "player"
+        # Windows no tiene sockets de archivo: mpv abre ahí una tubería con nombre.
+        self.socket_path = (rf"\\.\pipe\kumikitv-{uuid.uuid4().hex}" if WINDOWS
+                            else self.temp / "player")
         args = [
             mpv, "--no-config", "--no-terminal", "--no-input-default-bindings",
             "--no-osc", "--no-osd-bar", "--force-window=yes",
@@ -85,6 +97,7 @@ class MpvPlayer:
             args + ["--playlist=-"],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0,
         )
         try:
             self.proc.stdin.write((url + "\n").encode("utf-8"))
@@ -95,7 +108,7 @@ class MpvPlayer:
         # Espera breve a que mpv cree el socket; no bloquea la interfaz más de 1 s.
         limite = time.time() + 1.0
         while time.time() < limite and self.running:
-            if self.socket_path.exists():
+            if self._canal_listo():
                 return
             time.sleep(0.04)
         if not self.running and self.returncode not in (None, 0):
@@ -103,10 +116,19 @@ class MpvPlayer:
             self.stop()
             raise MpvError(f"mpv terminó con el código {codigo}.")
 
+    def _canal_listo(self):
+        if not self.socket_path:
+            return False
+        if WINDOWS:
+            return sistema_windows.tuberia_lista(self.socket_path)
+        return self.socket_path.exists()
+
     def _conectar(self):
-        if not self.socket_path or not self.socket_path.exists():
+        if not self._canal_listo():
             return None
         try:
+            if WINDOWS:
+                return sistema_windows.Tuberia(self.socket_path)
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.settimeout(0.45)
             sock.connect(str(self.socket_path))

@@ -1,4 +1,5 @@
 """Reproductor integrado: mpv incrustado y controles GTK propios."""
+import os
 import time
 
 from gi.repository import Gtk, Gdk, GLib
@@ -107,10 +108,13 @@ class PlayerMixin(ZappingMixin):
         return False
 
     def _xid_actual(self):
-        """XID de la superficie donde se incrusta mpv, si existe."""
+        """Ventana nativa (XID o HWND) donde se incrusta mpv, si existe."""
         try:
             self._video.realize()
             ventana = self._video.get_window()
+            if ventana is not None and os.name == "nt":
+                import sistema_windows
+                return sistema_windows.hwnd(ventana)
             if ventana is not None and hasattr(ventana, "get_xid"):
                 xid = ventana.get_xid()
                 return xid or None

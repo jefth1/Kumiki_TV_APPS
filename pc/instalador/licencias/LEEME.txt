@@ -1,0 +1,17 @@
+kumikiTV incluye estos componentes de terceros
+==============================================
+
+mpv 0.42.0 (reproductor de video), con licencia GPL. Se incluye sin modificar y
+funciona como un programa aparte (carpeta _internal\mpv).
+  Texto de la licencia: mpv-GPL.txt
+  Programa y código fuente: https://github.com/mpv-player/mpv/releases/tag/v0.42.0
+  FFmpeg, que mpv lleva dentro: https://ffmpeg.org
+
+GTK 3, GLib, Pango, cairo, Python y las demás bibliotecas vienen de MSYS2, sin
+modificar. COMPONENTES.txt trae la lista con versiones y cada carpeta, su licencia.
+Las bibliotecas LGPL son archivos .dll sueltos que se pueden reemplazar.
+  Código fuente: https://packages.msys2.org
+
+Tipografías Geist y Geist Mono: SIL Open Font License (OFL-Geist.txt).
+
+Código de kumikiTV: https://github.com/jefth1/Kumiki_TV_APPS
