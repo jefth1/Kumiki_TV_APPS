@@ -45,4 +45,6 @@ for p in $paquetes; do
   [ -d "$origen" ] && cp -r "$origen" "$LICENCIAS/" || true
 done
 
+cat "$LICENCIAS/COMPONENTES.txt"
+ls "$LICENCIAS"
 du -sh "$SALIDA"

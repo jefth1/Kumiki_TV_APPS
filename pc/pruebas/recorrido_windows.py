@@ -213,15 +213,18 @@ def canal(pedidos):
                                     for p in pedidos), 8), "la flecha abajo cambia de canal")
         time.sleep(1.5)
         placa = foto("2-zapping")
-        time.sleep(6)  # la placa se quita sola; el canal 2 es una imagen fija
+        time.sleep(5)  # la placa se quita sola; el canal 2 es una imagen fija
+        for paso in (0, 40):  # con los controles a la vista el video mide lo mismo
+            user32.SetCursorPos(600 + paso, 300 + paso)
+            time.sleep(0.5)
         limpio = foto("3-sin-placa")
         tecla(0x0D)  # Enter: lista de canales
         time.sleep(1.2)
         lista = foto("4-lista-de-canales")
         for nombre, imagen in (("la placa del canal", placa), ("la lista de canales", lista)):
-            zona = ImageChops.difference(centro(imagen, app.rect, 8),
-                                         centro(limpio, app.rect, 8)).getbbox()
-            revisar(zona is not None and zona[2] - zona[0] > 200,
+            recorte = centro(limpio, app.rect, 8)
+            zona = ImageChops.difference(centro(imagen, app.rect, 8), recorte).getbbox()
+            revisar(zona is not None and 200 < zona[2] - zona[0] < recorte.width * 0.8,
                     f"se ve {nombre} sobre el video {zona}")
 
 
