@@ -3,7 +3,7 @@ from datetime import datetime
 import re
 import unicodedata
 
-VERSION_CACHE = 3
+VERSION_CACHE = 4
 
 
 def normalizar(texto):

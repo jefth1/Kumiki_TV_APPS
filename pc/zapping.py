@@ -1,15 +1,15 @@
-"""Zapping en vivo: cambiar de canal sin salir del vídeo.
+"""Zapping en vivo: cambiar de canal sin salir del video.
 
 ↑/↓ (o RePág/AvPág) cambian de canal dentro de la lista filtrada de la guía,
-Enter abre la lista de canales sobre el vídeo, los números sintonizan directo
+Enter abre la lista de canales sobre el video, los números sintonizan directo
 y Retroceso vuelve al canal anterior. Todo lo que se ve encima lo dibuja mpv.
 """
 import time
 
 from gi.repository import Gdk, GLib
 
-from util import clave
 import placa_osd
+from util import clave, limpiar_categoria
 
 OSD_PLACA = 1
 OSD_NUMERO = 2
@@ -19,7 +19,7 @@ NUMERO_MS = 1500
 CARGA_MS = 320     # mantener ↑ recorre la placa sin abrir cada canal
 
 
-def _digito(keyval):
+def digito(keyval):
     if Gdk.KEY_0 <= keyval <= Gdk.KEY_9:
         return str(keyval - Gdk.KEY_0)
     if Gdk.KEY_KP_0 <= keyval <= Gdk.KEY_KP_9:
@@ -149,8 +149,9 @@ class ZappingMixin:
                                                 and self._zap_dibujar_panel(), False)[1])
         cat = self.state.get("envivo_cat", "all")
         titulo = "Canales"
-        if cat != "all" and cat in self.groups.get("live", {}):
-            from util import limpiar_categoria
+        if cat == "mis":
+            titulo = "Mis canales"
+        elif cat != "all" and cat in self.groups.get("live", {}):
             titulo = f"Canales  ·  {limpiar_categoria(self.groups['live'][cat])}"
         self._zap_dibujar(OSD_PLACA, lambda w, h: placa_osd.panel_canales(
             w, h, lista, indice, epg, titulo))
@@ -250,9 +251,9 @@ class ZappingMixin:
     def _tecla_zapping(self, evento):
         """Devuelve True si la tecla era del zapping; None si no le toca."""
         k = evento.keyval
-        digito = _digito(k)
-        if digito is not None:
-            self._zap_numero(self._zap_num + digito)
+        numero = digito(k)
+        if numero is not None:
+            self._zap_numero(self._zap_num + numero)
             return True
         enter = k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
         if self._zap_num:

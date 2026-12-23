@@ -115,7 +115,7 @@ class ActualizadorMixin:
         self._version_carpeta = carpeta_app(GLib.get_user_data_dir()) / "actualizacion"
         barra = caja(False, 12, "aviso-version")
         textos = caja(True, 2)
-        self._aviso_titulo = etiqueta(textos, "", "section-sm")
+        self._aviso_titulo = etiqueta(textos, "", "nombre")
         self._aviso_texto = etiqueta(textos, "", "muted")
         meter(barra, textos, True)
         self._aviso_despues = boton(barra, "Ahora no", self._posponer_version, "ghost")

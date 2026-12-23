@@ -51,7 +51,7 @@ class MpvPlayer:
     def returncode(self):
         return None if self.proc is None else self.proc.returncode
 
-    def start(self, url, start=0, title=APP, live=False):
+    def start(self, url, start=0, title=APP, live=False, audio=None, subs=None):
         self.stop()
         mpv = buscar_mpv()
         if not mpv:
@@ -75,6 +75,13 @@ class MpvPlayer:
             # Bitácora privada para explicar por qué falló un canal.
             f"--log-file={self.temp / 'mpv.log'}",
         ]
+        # El idioma que se eligió la última vez, si este video lo trae.
+        if audio and audio != "no":
+            args.append(f"--alang={audio}")
+        if subs == "no":
+            args.append("--sid=no")
+        elif subs:
+            args.append(f"--slang={subs}")
         if live:
             args.extend(["--cache-secs=3", "--cache-pause=no"])
         env = None

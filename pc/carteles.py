@@ -1,233 +1,367 @@
-"""Carátulas y fondos: descarga acotada, caché y dibujo con esquinas redondeadas."""
+"""Carátulas, logos y fondos: descarga acotada, caché en disco y dibujo ya escalado."""
+import hashlib
+import math
+import os
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from threading import local
 from urllib.parse import urlsplit
-import math
+
 import cairo
 import requests
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo
 
-pool = ThreadPoolExecutor(max_workers=6)
-cache = OrderedDict()
-cache_hd = OrderedDict()
-MAX_CACHE = 160
-MAX_CACHE_HD = 10
+import iconos
+import medidas
+from comun import carpeta_app
+from movimiento import animar, salida
+
+pool = ThreadPoolExecutor(max_workers=8)
+imagenes = OrderedDict()    # (url, px) → pixbuf
+dibujos = OrderedDict()     # (url, w, h, …) → superficie lista para pintar
+MAX_IMAGENES, MAX_DIBUJOS = 180, 140
+DISCO_MB = 200
+
+LILA = (192 / 255, 173 / 255, 1)            # #C0ADFF
+PAPEL = (246 / 255, 243 / 255, 239 / 255)   # #F6F3EF
+FONDO = (10 / 255, 12 / 255, 32 / 255)      # #0A0C20
+SUPERFICIE = (20 / 255, 23 / 255, 47 / 255)  # #14172F
+REALCE = (31 / 255, 35 / 255, 68 / 255)     # #1F2344
+AVISO = (1, 180 / 255, 105 / 255)           # #FFB469
+# Mientras llega la carátula: los cuatro tonos del celular.
+ACENTOS = ((93, 67, 97), (40, 76, 104), (79, 65, 125), (55, 75, 120))
+# Iniciales de los canales sin logo.
+TINTES = ((174, 132, 255), (255, 142, 92), (98, 184, 255), (98, 236, 150), (96, 226, 214),
+          (255, 110, 176), (255, 196, 100))
+_hilo = local()
+
+
+def _disco():
+    return carpeta_app(GLib.get_user_cache_dir()) / "carteles"
+
+
+def _bajar(url, limite):
+    """Bytes de la imagen: del disco si ya se bajó, o de internet reutilizando la conexión."""
+    ruta = _disco() / hashlib.sha256(url.encode()).hexdigest()
+    try:
+        datos = ruta.read_bytes()
+        os.utime(ruta)
+        return datos
+    except OSError:
+        pass
+    sesion = getattr(_hilo, "sesion", None)
+    if sesion is None:
+        sesion = _hilo.sesion = requests.Session()
+        sesion.headers["User-Agent"] = "kumikiTV/1.0"
+    with sesion.get(url, timeout=(4, 9), stream=True) as respuesta:
+        respuesta.raise_for_status()
+        partes, total = [], 0
+        for parte in respuesta.iter_content(65536):
+            total += len(parte)
+            if total > limite:
+                raise ValueError("Imagen demasiado grande")
+            partes.append(parte)
+    datos = b"".join(partes)
+    try:
+        ruta.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporal = ruta.with_suffix(f".{id(partes)}.tmp")
+        temporal.write_bytes(datos)
+        temporal.replace(ruta)
+    except OSError:
+        pass
+    return datos
+
+
+def limpiar_disco():
+    """Quita las carátulas que llevan más tiempo sin verse cuando ya ocupan demasiado."""
+    try:
+        archivos = sorted((a.stat().st_mtime, a.stat().st_size, a) for a in _disco().iterdir())
+        sobra = sum(peso for _, peso, _ in archivos) - DISCO_MB * 1_000_000
+        for _, peso, archivo in archivos:
+            if sobra <= 0:
+                break
+            archivo.unlink()
+            sobra -= peso
+    except OSError:
+        pass
 
 
 def _descargar(url, max_px):
     if urlsplit(url).scheme != "https":
         return None
-    limite = 12_000_000 if max_px > 600 else 5_000_000
-    with requests.get(url, timeout=(4, 9), stream=True,
-                      headers={"User-Agent": "kumikiTV/1.0"}) as response:
-        response.raise_for_status()
-        loader = GdkPixbuf.PixbufLoader()
-        loader.connect(
-            "size-prepared",
-            lambda l, w, h: l.set_size(
-                max(1, int(w * min(1, max_px / max(w, h)))),
-                max(1, int(h * min(1, max_px / max(w, h)))),
-            ),
-        )
-        size = 0
-        for chunk in response.iter_content(65536):
-            size += len(chunk)
-            if size > limite:
-                raise ValueError("Imagen demasiado grande")
-            loader.write(chunk)
-        loader.close()
-        return loader.get_pixbuf()
+    datos = _bajar(url, 12_000_000 if max_px > 600 else 5_000_000)
+    cargador = GdkPixbuf.PixbufLoader()
+
+    def tamano(c, w, h):
+        k = min(1, max_px / max(w, h, 1))
+        c.set_size(max(1, int(w * k)), max(1, int(h * k)))
+
+    cargador.connect("size-prepared", tamano)
+    cargador.write(datos)
+    cargador.close()
+    return cargador.get_pixbuf()
 
 
-def _recordar(store, key, pix, limite):
-    store[key] = pix
-    store.move_to_end(key)
-    while len(store) > limite:
-        store.popitem(last=False)
+def _recordar(almacen, llave, valor, limite):
+    almacen[llave] = valor
+    almacen.move_to_end(llave)
+    while len(almacen) > limite:
+        almacen.popitem(last=False)
+
+
+def pedir(url, max_px, listo):
+    """Entrega la imagen a listo(pixbuf). Devuelve el trabajo pendiente, o None."""
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return None
+    llave = (url, max_px)
+    if llave in imagenes:
+        imagenes.move_to_end(llave)
+        listo(imagenes[llave])
+        return None
+    trabajo = pool.submit(_descargar, url, max_px)
+
+    def entregar():
+        if trabajo.cancelled() or trabajo.exception() is not None:
+            return False
+        pix = trabajo.result()
+        if pix is not None and pix.get_width() > 0 and pix.get_height() > 0:
+            _recordar(imagenes, llave, pix, MAX_IMAGENES if max_px <= 600 else MAX_IMAGENES)
+            listo(pix)
+        return False
+
+    trabajo.add_done_callback(lambda _t: GLib.idle_add(entregar))
+    return trabajo
+
+
+def redondo(cr, x, y, w, h, r):
+    r = min(r, w / 2, h / 2)
+    cr.new_path()
+    if r <= 0:
+        cr.rectangle(x, y, w, h)
+        return
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def iniciales(nombre):
+    palabras = [p for p in "".join(c if c.isalnum() else " " for c in str(nombre or "")).split()
+                if p.lower() not in ("hd", "fhd", "uhd", "sd", "4k", "el", "la", "de", "tv")]
+    if not palabras:
+        return ""
+    return (palabras[0][:2] if len(palabras) == 1 else palabras[0][0] + palabras[1][0]).upper()
 
 
 class Cartel(Gtk.DrawingArea):
-    """Dibuja una imagen recortada o contenida, con placeholder y caché."""
+    """Una imagen con esquinas redondas. Mientras llega se ve un tono con su símbolo.
 
-    def __init__(self, source=None, height=180, radius=12, fit="cover",
-                 max_px=360, placeholder=True, scrim=None, width=None):
+    tipo: «cine» recorta para llenar; «canal» muestra el logo entero sobre su loseta.
+    """
+
+    def __init__(self, source=None, width=None, height=180, radius=10, tipo="cine", max_px=420,
+                 proporcion=None, simbolo="cine", filete=False):
         super().__init__()
-        self.set_size_request(width or 40, height)
-        self.radius = 0  # Pliego de tinta: imágenes con esquinas rectas, como impresas
-        self.fit = fit
-        self.max_px = max_px
-        self.placeholder = placeholder
-        self.scrim = scrim
+        self.set_has_window(False)
+        self.ancho, self.alto = width, height
+        self.radio, self.tipo, self.max_px = radius, tipo, max_px
+        self.proporcion = proporcion
+        self.simbolo = simbolo
+        self.filete = filete
+        self.nombre = ""
+        self.nota = 0.0
+        self.insignia = ""
+        self.url = None
         self.pix = None
-        self.future = None
-        self.alive = True
+        self.oculto = False     # mientras su copia viaja a otra pantalla
+        self._alfa = 1.0
+        self._realce = 0.0
+        self._trabajo = None
+        self._detener = self._detener_realce = lambda: None
         self.connect("destroy", self._cerrar)
         self.connect("draw", self._dibujar)
-        self._cargar(source)
+        self.medir()
+        medidas.seguir(self)
+        self.cambiar(source)
 
-    def _cerrar(self, *_):
-        self.alive = False
-        if self.future:
-            self.future.cancel()
-
-    def _cargar(self, source):
-        if not source:
-            return
-        if isinstance(source, GdkPixbuf.Pixbuf):
-            self.pix = source
-            return
-        if isinstance(source, Path):
-            try:
-                self.pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                    str(source), 1600, 1600, True)
-            except GLib.Error:
-                self.pix = None
-            return
-        if not isinstance(source, str) or not source.startswith("https://"):
-            return
-        store = cache_hd if self.max_px > 600 else cache
-        limite = MAX_CACHE_HD if self.max_px > 600 else MAX_CACHE
-        key = (source, self.max_px)
-        if key in store:
-            self.pix = store[key]
-            store.move_to_end(key)
-            return
-        self.future = pool.submit(_descargar, source, self.max_px)
-        self.future.add_done_callback(
-            lambda f: GLib.idle_add(self._recibir, key, store, limite, f))
-
-    def _recibir(self, key, store, limite, future):
-        if not self.alive or future.cancelled():
-            return False
-        try:
-            pix = future.result()
-        except Exception as exc:
-            return False
-        if pix:
-            _recordar(store, key, pix, limite)
-            self.pix = pix
-            self.queue_draw()
-        return False
-
-    def cambiar(self, source):
-        """Sustituye la imagen (p. ej. cuando llega el fondo panorámico)."""
-        if self.future:
-            self.future.cancel()
-        self._cargar(source)
-        self.queue_draw()
-
-    def _redondo(self, cr, w, h):
-        r = min(self.radius, w / 2, h / 2)
-        if r <= 0:
-            cr.rectangle(0, 0, w, h)
-            return
-        cr.new_sub_path()
-        cr.arc(w - r, r, r, -math.pi / 2, 0)
-        cr.arc(w - r, h - r, r, 0, math.pi / 2)
-        cr.arc(r, h - r, r, math.pi / 2, math.pi)
-        cr.arc(r, r, r, math.pi, 3 * math.pi / 2)
-        cr.close_path()
-
-    def _dibujar(self, _widget, cr):
-        w = max(1, self.get_allocated_width())
-        h = max(1, self.get_allocated_height())
-        self._redondo(cr, w, h)
-        cr.clip()
-        if self.placeholder:
-            grad = cairo.LinearGradient(0, 0, w, h)
-            grad.add_color_stop_rgb(0, 0.102, 0.106, 0.118)
-            grad.add_color_stop_rgb(1, 0.129, 0.133, 0.149)
-            cr.set_source(grad)
-            cr.paint()
-            if not self.pix:
-                cr.set_source_rgba(1, 1, 1, 0.045)
-                r = min(w, h) * 0.12
-                cx, cy = w / 2, h / 2
-                cr.arc(cx, cy, r, 0, 2 * math.pi)
-                cr.fill()
-                cr.set_source_rgba(1, 1, 1, 0.10)
-                cr.move_to(cx - r * 0.22, cy - r * 0.38)
-                cr.line_to(cx + r * 0.42, cy)
-                cr.line_to(cx - r * 0.22, cy + r * 0.38)
-                cr.close_path()
-                cr.fill()
-        if self.pix:
-            pw, ph = self.pix.get_width(), self.pix.get_height()
-            if pw <= 0 or ph <= 0:
-                return False
-            if self.fit == "contain":
-                margen = 0.06
-                escala = min((w * (1 - margen * 2)) / pw, (h * (1 - margen * 2)) / ph)
-            else:
-                escala = max(w / pw, h / ph)
-            dw, dh = pw * escala, ph * escala
-            cr.save()
-            cr.translate((w - dw) / 2, (h - dh) / 2)
-            cr.scale(escala, escala)
-            Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
-            cr.paint()
-            cr.restore()
-        if self.scrim:
-            self._dibujar_scrim(cr, w, h)
-        return False
-
-    def _dibujar_scrim(self, cr, w, h):
-        if self.scrim == "hero":
-            # Lado izquierdo casi sólido: el texto se lee sobre cualquier imagen.
-            horizontal = cairo.LinearGradient(0, 0, w, 0)
-            horizontal.add_color_stop_rgba(0.0, 0.078, 0.082, 0.090, 0.92)
-            horizontal.add_color_stop_rgba(0.38, 0.078, 0.082, 0.090, 0.80)
-            horizontal.add_color_stop_rgba(0.62, 0.078, 0.082, 0.090, 0.30)
-            horizontal.add_color_stop_rgba(1.0, 0.078, 0.082, 0.090, 0.0)
-            cr.set_source(horizontal)
-            cr.rectangle(0, 0, w, h)
-            cr.fill()
-            vertical = cairo.LinearGradient(0, 0, 0, h)
-            vertical.add_color_stop_rgba(0.0, 0.078, 0.082, 0.090, 0.0)
-            vertical.add_color_stop_rgba(0.55, 0.078, 0.082, 0.090, 0.10)
-            vertical.add_color_stop_rgba(1.0, 0.078, 0.082, 0.090, 0.55)
-            cr.set_source(vertical)
-            cr.rectangle(0, 0, w, h)
-            cr.fill()
+    def medir(self):
+        if self.proporcion:
+            self.set_size_request(-1, -1)
         else:
-            vertical = cairo.LinearGradient(0, 0, 0, h)
-            vertical.add_color_stop_rgba(0.0, 0.078, 0.082, 0.090, 0.10)
-            vertical.add_color_stop_rgba(0.5, 0.078, 0.082, 0.090, 0.42)
-            vertical.add_color_stop_rgba(1.0, 0.078, 0.082, 0.090, 0.94)
-            cr.set_source(vertical)
-            cr.rectangle(0, 0, w, h)
-            cr.fill()
-            horizontal = cairo.LinearGradient(0, 0, w, 0)
-            horizontal.add_color_stop_rgba(0.0, 0.078, 0.082, 0.090, 0.90)
-            horizontal.add_color_stop_rgba(0.48, 0.078, 0.082, 0.090, 0.72)
-            horizontal.add_color_stop_rgba(0.72, 0.078, 0.082, 0.090, 0.30)
-            horizontal.add_color_stop_rgba(1.0, 0.078, 0.082, 0.090, 0.0)
-            cr.set_source(horizontal)
-            cr.rectangle(0, 0, w, h)
-            cr.fill()
+            self.set_size_request(medidas.e(self.ancho or 40), medidas.e(self.alto))
 
-
-class CartelProporcional(Cartel):
-    """Cartel que llena el ancho disponible y calcula su alto por proporción."""
-
-    def __init__(self, source=None, proporcion=1.5, ancho_min=150, **kwargs):
-        self.proporcion = proporcion
-        self.ancho_min = ancho_min
-        super().__init__(source, height=int(ancho_min * proporcion), **kwargs)
-        self.set_size_request(-1, -1)
-
+    # La altura sigue al ancho que le toque cuando tiene proporción fija.
     def do_get_request_mode(self):
-        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+        return (Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH if self.proporcion
+                else Gtk.SizeRequestMode.CONSTANT_SIZE)
 
     def do_get_preferred_width(self):
-        return self.ancho_min, self.ancho_min
-
-    def do_get_preferred_height(self):
-        alto = int(self.ancho_min * self.proporcion)
-        return alto, alto
+        if not self.proporcion:
+            return Gtk.DrawingArea.do_get_preferred_width(self)
+        ancho = medidas.e(self.ancho or 40)
+        return ancho, ancho
 
     def do_get_preferred_height_for_width(self, ancho):
+        if not self.proporcion:
+            return Gtk.DrawingArea.do_get_preferred_height(self)
         alto = int(max(ancho, 1) * self.proporcion)
         return alto, alto
 
+    def _cerrar(self, *_):
+        self.url = None
+        if self._trabajo:
+            self._trabajo.cancel()
+
+    def cambiar(self, source, nombre=None, nota=None, insignia=None):
+        """Pone otra imagen; así una misma tarjeta sirve para muchos títulos."""
+        if nombre is not None:
+            self.nombre = nombre
+        if nota is not None:
+            self.nota = nota
+        if insignia is not None:
+            self.insignia = insignia
+        if source == self.url and self.pix is not None:
+            self.queue_draw()
+            return
+        if self._trabajo:
+            self._trabajo.cancel()
+            self._trabajo = None
+        self._detener()
+        self.url, self.pix, self._alfa = source, None, 1.0
+        en_marcha = []
+
+        def listo(pix):
+            if self.url != source or source is None:
+                return
+            self.pix = pix
+            if en_marcha:       # llegó después de pintarse: aparece con un fundido
+                self._detener = animar(self, 180, self._fundir)
+            self.queue_draw()
+
+        self._trabajo = pedir(source, self.max_px, listo)
+        en_marcha.append(True)
+        self.queue_draw()
+
+    def _fundir(self, t):
+        self._alfa = t
+        self.queue_draw()
+
+    def realzar(self, si):
+        """El cartel se acerca un poco al pasar el ratón."""
+        self._detener_realce()
+        desde, hasta = self._realce, 1.0 if si else 0.0
+
+        def paso(t):
+            self._realce = desde + (hasta - desde) * salida(t)
+            self.queue_draw()
+
+        self._detener_realce = animar(self, 220, paso)
+
+    # ---------------------------------------------------------------- dibujo
+    def _componer(self, cr, w, h):
+        """La imagen escalada y recortada, guardada para que deslizar no la recalcule."""
+        escala = max(1, int(round(cr.user_to_device_distance(1, 0)[0])))
+        radio = medidas.e(self.radio)
+        llave = (self.url, self.max_px, w, h, radio, self.tipo, escala)
+        lista = dibujos.get(llave)
+        if lista is None:
+            lista = cr.get_target().create_similar(cairo.Content.COLOR_ALPHA, w, h)
+            c = cairo.Context(lista)
+            pw, ph = self.pix.get_width(), self.pix.get_height()
+            if self.tipo == "canal":
+                k = min(w * 0.82 / pw, h * 0.76 / ph)
+            else:
+                k = max(w / pw, h / ph)
+                redondo(c, 0, 0, w, h, radio)
+                c.clip()
+            c.translate((w - pw * k) / 2, (h - ph * k) / 2)
+            c.scale(k, k)
+            Gdk.cairo_set_source_pixbuf(c, self.pix, 0, 0)
+            c.get_source().set_filter(cairo.FILTER_GOOD)
+            c.paint()
+            _recordar(dibujos, llave, lista, MAX_DIBUJOS)
+        else:
+            dibujos.move_to_end(llave)
+        return lista
+
+    def _loseta(self, cr, w, h):
+        canal = self.tipo == "canal"
+        cambio = sum(map(ord, self.nombre or str(self.url or "")))
+        inicio = REALCE if canal else tuple(c / 255 for c in ACENTOS[cambio % 4])
+        grad = cairo.LinearGradient(0, 0, w, h)
+        grad.add_color_stop_rgb(0, *inicio)
+        grad.add_color_stop_rgb(1, *SUPERFICIE)
+        redondo(cr, 0, 0, w, h, medidas.e(self.radio))
+        cr.set_source(grad)
+        cr.fill()
+        if self.pix and self._alfa >= 1:
+            return
+        letras = iniciales(self.nombre) if canal else ""
+        if letras:
+            letra = self.create_pango_layout(letras)
+            letra.set_font_description(Pango.FontDescription(f"Geist SemiBold {h * 0.42:.0f}px"))
+            ancho, alto = letra.get_pixel_size()
+            cr.set_source_rgb(*(c / 255 for c in TINTES[cambio % len(TINTES)]))
+            cr.move_to((w - ancho) / 2, (h - alto) / 2)
+            PangoCairo.show_layout(cr, letra)
+        else:
+            lado = min(w, h) * (0.4 if canal else 0.22)
+            cr.set_source_rgba(*LILA, 0.8)
+            iconos.trazar(cr, self.simbolo, (w - lado) / 2, (h - lado) / 2, lado)
+
+    def pintar(self, cr, w, h):
+        if self.tipo == "canal" or not self.pix or self._alfa < 1:
+            self._loseta(cr, w, h)
+        if self.pix:
+            lista = self._componer(cr, w, h)
+            if self._realce > 0 and self.tipo != "canal":
+                k = 1 + 0.045 * self._realce
+                cr.save()
+                redondo(cr, 0, 0, w, h, medidas.e(self.radio))
+                cr.clip()
+                cr.translate(w / 2 * (1 - k), h / 2 * (1 - k))
+                cr.scale(k, k)
+                cr.set_source_surface(lista)
+                cr.paint_with_alpha(self._alfa)
+                cr.restore()
+            else:
+                cr.set_source_surface(lista)
+                cr.paint_with_alpha(self._alfa)
+
+    def _dibujar(self, _w, cr):
+        if self.oculto:
+            return False
+        w, h = max(1, self.get_allocated_width()), max(1, self.get_allocated_height())
+        self.pintar(cr, w, h)
+        if self.filete or self._realce > 0:
+            redondo(cr, 0.75, 0.75, w - 1.5, h - 1.5, medidas.e(self.radio))
+            cr.set_line_width(1.5)
+            if self._realce > 0:
+                cr.set_source_rgba(*LILA, 0.85 * self._realce)
+            else:
+                cr.set_source_rgba(*PAPEL, 0.2)
+            cr.stroke()
+        if self.nota:
+            self._pastilla(cr, medidas.e(8), h - medidas.e(8), f"{self.nota:.1f}", True)
+        if self.insignia:
+            self._pastilla(cr, medidas.e(8), medidas.e(8) + medidas.e(25), self.insignia, False)
+        return False
+
+    def _pastilla(self, cr, x, abajo, texto, estrella):
+        letra = self.create_pango_layout(texto)
+        letra.set_font_description(
+            Pango.FontDescription(f"Geist Mono SemiBold {medidas.e(14)}px"))
+        ancho, alto_letra = letra.get_pixel_size()
+        lado = medidas.e(14) if estrella else 0
+        hueco = medidas.e(5) if estrella else 0
+        alto, margen = medidas.e(25), medidas.e(9)
+        redondo(cr, x, abajo - alto, ancho + lado + hueco + margen * 2, alto, alto / 2)
+        cr.set_source_rgba(*FONDO, 0.9)
+        cr.fill()
+        if estrella:
+            cr.set_source_rgb(*AVISO)
+            iconos.trazar(cr, "estrella", x + margen, abajo - alto / 2 - lado / 2, lado)
+        cr.set_source_rgb(*PAPEL)
+        cr.move_to(x + margen + lado + hueco, abajo - alto / 2 - alto_letra / 2)
+        PangoCairo.show_layout(cr, letra)

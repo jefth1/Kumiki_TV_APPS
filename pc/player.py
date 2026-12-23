@@ -6,11 +6,53 @@ from gi.repository import Gtk, Gdk, GLib
 
 from comun import APP
 from mpv import MpvPlayer, MpvError
-from util import (clave, fila_segura, formatear_tiempo, porcentaje,
-                  duracion_desde_texto, recortar)
-from componentes import (caja, meter, etiqueta, boton, boton_icono, icono,
-                         separador)
+from util import (clave, fila_segura, formatear_tiempo, limpiar_titulo_episodio, normalizar,
+                  titulo_visible, anio_de)
+from componentes import (actualizar_boton, angosta, boton, boton_icono, caja, clases, entera,
+                         etiqueta, meter)
+from medidas import e
 from zapping import ZappingMixin
+
+# Los idiomas que declaran los videos, en palabras. Las claves son códigos ISO 639.
+IDIOMAS = {"es": "Español", "spa": "Español", "esp": "Español", "en": "Inglés", "eng": "Inglés",
+           "fr": "Francés", "fre": "Francés", "fra": "Francés", "pt": "Portugués",
+           "por": "Portugués", "it": "Italiano", "ita": "Italiano", "de": "Alemán",
+           "ger": "Alemán", "deu": "Alemán", "ja": "Japonés", "jpn": "Japonés", "ko": "Coreano",
+           "kor": "Coreano", "zh": "Chino", "chi": "Chino", "zho": "Chino", "ru": "Ruso",
+           "rus": "Ruso", "ar": "Árabe", "ara": "Árabe", "hi": "Hindi", "hin": "Hindi",
+           "tr": "Turco", "tur": "Turco", "pl": "Polaco", "pol": "Polaco", "nl": "Neerlandés",
+           "dut": "Neerlandés", "nld": "Neerlandés", "sv": "Sueco", "swe": "Sueco",
+           "ca": "Catalán", "cat": "Catalán"}
+REGIONES = {"mx": "latino", "419": "latino", "la": "latino", "es": "de España",
+            "us": "de Estados Unidos", "gb": "británico", "br": "de Brasil", "pt": "de Portugal"}
+CANALES = {1: "mono", 2: "estéreo", 6: "5.1", 8: "7.1"}
+
+
+def nombres_de_pistas(pistas):
+    """(nombre, id) de cada pista, en palabras y sin dos iguales."""
+    halladas = []
+    for pista in pistas:
+        partes = str(pista.get("lang") or "").lower().replace("_", "-").split("-")
+        idioma = IDIOMAS.get(partes[0], "")
+        if idioma and len(partes) > 1 and partes[-1] in REGIONES:
+            idioma = f"{idioma} {REGIONES[partes[-1]]}"
+        titulo = " ".join(str(pista.get("title") or "").split())
+        if idioma and titulo and normalizar(idioma.split()[0]) not in normalizar(titulo):
+            nombre = f"{idioma}  ·  {titulo}"
+        else:
+            nombre = titulo or idioma or f"Pista {pista.get('id')}"
+        if pista.get("forced") and "forz" not in normalizar(nombre) and "forced" not in normalizar(nombre):
+            nombre += "  ·  solo lo que no está en tu idioma"
+        halladas.append([nombre, pista])
+    for i, (nombre, pista) in enumerate(halladas):
+        if sum(n == nombre for n, _ in halladas) > 1:
+            # Dos «Español»: las distingue el sonido o, si es igual, su número.
+            sonido = CANALES.get(pista.get("demux-channel-count") or pista.get("audio-channels"))
+            iguales = [q for n, q in halladas if n == nombre]
+            canales = {q.get("demux-channel-count") or q.get("audio-channels") for q in iguales}
+            halladas[i].append(sonido if sonido and len(canales) == len(iguales)
+                               else str(iguales.index(pista) + 1))
+    return [(f"{h[0]}  ·  {h[2]}" if len(h) > 2 else h[0], h[1].get("id")) for h in halladas]
 
 
 class PlayerMixin(ZappingMixin):
@@ -51,6 +93,7 @@ class PlayerMixin(ZappingMixin):
         }
         self._siguiente = self._siguiente_episodio(kind, row, episodios, temporada) \
             if kind == "episode" else None
+        self._anotar_lugar()
         self._en_reproductor = True
         self._pausado = False
         self._arrastrando = False
@@ -90,8 +133,9 @@ class PlayerMixin(ZappingMixin):
         self._video_incrustado = xid is not None
         try:
             self.player = MpvPlayer(wid=xid, volume=self.state.get("volumen", 100))
-            self.player.start(url, start=posicion, live=live,
-                              title=self._player_titulo)
+            self.player.start(url, start=posicion, live=live, title=self._player_titulo,
+                              audio=self.state.get("idioma_audio"),
+                              subs=self.state.get("idioma_sub"))
         except MpvError as error:
             self.player = None
             self._mostrar_error_player(str(error))
@@ -136,37 +180,44 @@ class PlayerMixin(ZappingMixin):
 
     # ------------------------------------------------------------------ interfaz
     def _construir_reproductor(self, kind, row, serie, temporada):
+        self.escenario.preparar(None)
+        self.telon_abierto()
+        self._cambio = "vista"
+        self.escenario.fondo = None
+        self.banda.hide()
         for hijo in self.content.get_children():
             hijo.destroy()
+        self._rejilla = self._riel = self._scroll = None
+        en_vivo = kind == "live"
         raiz = caja(True, 0, "player-root")
         self.content.pack_start(raiz, True, True, 0)
 
-        # Barra superior ---------------------------------------------------
-        self._barra_superior = caja(False, 12, "player-top")
-        boton_icono(self._barra_superior, "go-previous-symbolic",
-                    self._salir_reproductor, "Volver (Esc)", "icon player-btn", 18)
+        # Barra de arriba --------------------------------------------------
+        self._barra_superior = caja(False, 14, "player-top")
+        boton_icono(self._barra_superior, "volver", self._salir_reproductor, "Volver (Esc)",
+                    "icon", 22)
         titulos = caja(True, 1)
         titulos.set_valign(Gtk.Align.CENTER)
-        self._player_titulo_widget = etiqueta(titulos, self._player_titulo, "player-title")
-        self._player_sub_widget = etiqueta(titulos, self._player_sub, "player-sub")
+        self._player_titulo_widget = angosta(etiqueta(titulos, self._player_titulo, "player-title"))
+        self._player_sub_widget = angosta(etiqueta(titulos, self._player_sub, "player-sub"))
         meter(self._barra_superior, titulos, True)
-        if kind == "live":
-            pill = etiqueta(self._barra_superior, "●  EN VIVO", "pill live")
-            pill.set_valign(Gtk.Align.CENTER)
-        else:
-            self._reloj = etiqueta(self._barra_superior, "", "player-time", xalign=1)
-            self._reloj.set_valign(Gtk.Align.CENTER)
+        self._reloj = None
+        if en_vivo:
+            vivo = caja(False, 8)
+            vivo.set_valign(Gtk.Align.CENTER)
+            punto = clases(caja(), "punto")
+            punto.set_valign(Gtk.Align.CENTER)
+            meter(vivo, punto)
+            entera(etiqueta(vivo, "En vivo", "en-vivo"))
+            meter(self._barra_superior, vivo)
         meter(raiz, self._barra_superior)
 
-        # Zona de vídeo ----------------------------------------------------
+        # Zona de video ----------------------------------------------------
         self._zona_video = Gtk.Overlay()
-        self._zona_video.set_hexpand(True)
-        self._zona_video.set_vexpand(True)
-        self._video = Gtk.DrawingArea()
-        self._video.get_style_context().add_class("player-video")
+        self._video = clases(Gtk.DrawingArea(), "player-video")
         self._video.set_hexpand(True)
         self._video.set_vexpand(True)
-        # mpv no captura el ratón: el movimiento y los clics sobre el vídeo
+        # mpv no captura el ratón: el movimiento y los clics sobre el video
         # llegan aquí (y suben a la ventana) para mostrar los controles.
         self._video.add_events(Gdk.EventMask.POINTER_MOTION_MASK
                                | Gdk.EventMask.BUTTON_PRESS_MASK
@@ -179,7 +230,7 @@ class PlayerMixin(ZappingMixin):
         self._zona_video.add_overlay(self._fin_panel)
         meter(raiz, self._zona_video, True)
 
-        # Siguiente episodio ----------------------------------------------
+        # Siguiente capítulo -----------------------------------------------
         if self._siguiente:
             self._siguiente_panel = self._construir_siguiente()
             meter(raiz, self._siguiente_panel)
@@ -187,107 +238,96 @@ class PlayerMixin(ZappingMixin):
             self._siguiente_panel = caja(True, 0)
 
         # Controles --------------------------------------------------------
-        barra = caja(True, 7, "player-bottom")
-        self._barra_inferior = barra
+        self._barra_inferior = barra = caja(True, 6, "player-bottom")
         meter(raiz, barra)
-
-        fila_seek = caja(False, 10)
         self._seek = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1000, 1)
         self._seek.set_draw_value(False)
-        self._seek.get_style_context().add_class("player")
-        self._seek.set_hexpand(True)
-        self._seek.set_tooltip_text("Posición de reproducción")
+        self._seek.set_can_focus(False)
+        self._seek.set_sensitive(False)
         self._seek.connect("change-value", self._seek_cambiado)
         self._seek.connect("button-press-event", self._seek_pulsado)
         self._seek.connect("button-release-event", self._seek_soltado)
-        self._tiempo = etiqueta(fila_seek, "0:00", "player-time", xalign=1)
-        self._duracion = etiqueta(fila_seek, "", "player-time", xalign=1)
-        if kind == "live":
-            self._seek.hide()
-            self._tiempo.hide()
-            self._duracion.hide()
-        else:
-            meter(fila_seek, self._seek, True)
-        meter(barra, fila_seek)
+        self._tiempo = self._duracion = None
+        if not en_vivo:
+            fila = caja(False, 14)
+            self._tiempo = entera(etiqueta(fila, "0:00", "player-time"))
+            meter(fila, self._seek, True)
+            self._duracion = entera(etiqueta(fila, "", "player-time", xalign=1))
+            meter(barra, fila)
 
         controles = caja(False, 6)
-        self._btn_pausa = boton_icono(controles, "media-playback-pause-symbolic",
-                                      self._alternar_pausa, "Reproducir / pausa (Espacio)",
-                                      "icon player-btn", 20)
-        self._btn_pausa.set_size_request(40, 40)
-        if kind != "live":
-            boton_icono(controles, "media-seek-backward-symbolic",
-                        lambda: self._saltar(-10), "Retroceder 10 s (←)",
-                        "icon player-btn", 18)
-            boton_icono(controles, "media-seek-forward-symbolic",
-                        lambda: self._saltar(10), "Avanzar 10 s (→)",
-                        "icon player-btn", 18)
+        self._btn_pausa = boton_icono(controles, "pausa", self._alternar_pausa,
+                                      "Pausar (Espacio)", "pausa", 22)
+        self._btn_pausa.set_margin_end(e(8))
+        if not en_vivo:
+            boton_icono(controles, "atras10", lambda: self._saltar(-10), "Regresar 10 segundos (←)",
+                        tam=26)
+            boton_icono(controles, "adelante10", lambda: self._saltar(10),
+                        "Adelantar 10 segundos (→)", tam=26)
         if self._siguiente:
-            boton_icono(controles, "media-skip-forward-symbolic",
-                        self._siguiente_episodio_ahora, "Siguiente episodio (N)",
-                        "icon player-btn", 18)
-        meter(controles, caja(False, 0), True)
-
-        self._volumen_btn = boton_icono(controles, "audio-volume-high-symbolic",
-                                        self._alternar_silencio, "Silenciar (M)",
-                                        "icon player-btn", 16)
+            boton_icono(controles, "siguiente", self._siguiente_episodio_ahora,
+                        "Siguiente capítulo (N)", tam=22)
+        self._volumen_btn = boton_icono(controles, "volumen", self._alternar_silencio,
+                                        "Silenciar (M)", tam=22)
         self._volumen = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 130, 1)
         self._volumen.set_draw_value(False)
-        self._volumen.get_style_context().add_class("volume")
-        self._volumen.set_size_request(110, -1)
+        self._volumen.set_can_focus(False)
+        clases(self._volumen, "volume")
+        self._volumen.set_size_request(e(120), -1)
         self._volumen.set_value(self.state.get("volumen", 100))
         self._volumen.connect("change-value", self._volumen_cambiado)
         self._volumen.connect("button-release-event", self._volumen_soltado)
-        self._volumen.set_tooltip_text("Volumen")
+        self._volumen.set_tooltip_text("Volumen (+ y −)")
         meter(controles, self._volumen)
+        meter(controles, caja(), True)
 
-        self._audio_btn = self._menu_pistas("audio-x-generic-symbolic", "audio",
-                                            "Pista de audio")
-        meter(controles, self._audio_btn)
-        self._sub_btn = self._menu_pistas("media-view-subtitles-symbolic", "sub",
-                                          "Subtítulos")
-        meter(controles, self._sub_btn)
-        self._btn_pantalla = boton_icono(controles, "view-fullscreen-symbolic",
-                                         self._alternar_pantalla, "Pantalla completa (F)",
-                                         "icon player-btn", 17)
+        self._menu_abierto = None
+        self._audio_btn = boton(controles, "Audio", lambda: self._menu_pistas("audio"), "pista",
+                                icono_nombre="audio", tooltip="Cambiar el audio (A)", recortar=False)
+        self._sub_btn = boton(controles, "Subtítulos", lambda: self._menu_pistas("sub"), "pista",
+                              icono_nombre="subtitulos", tooltip="Cambiar los subtítulos (S)",
+                              recortar=False)
+        self._btn_pantalla = boton_icono(controles, "completa", self._alternar_pantalla,
+                                         "Pantalla completa (F)", tam=21)
+        for widget in (self._audio_btn, self._sub_btn):
+            widget.set_valign(Gtk.Align.CENTER)
+        self._sub_btn.set_margin_end(e(4))
         meter(barra, controles)
 
         self._actualizar_boton_pausa()
         self._actualizar_icono_volumen()
 
     def _construir_fin(self):
-        panel = caja(True, 12)
+        panel = clases(caja(True, 12), "player-end")
         panel.set_halign(Gtk.Align.CENTER)
         panel.set_valign(Gtk.Align.CENTER)
-        panel.get_style_context().add_class("player-end")
-        self._fin_titulo = etiqueta(panel, "Reproducción terminada", "title-sm",
-                                    xalign=0.5)
-        self._fin_texto = etiqueta(panel, "", "muted", xalign=0.5, wrap=True,
-                                   max_chars=52)
+        self._fin_titulo = etiqueta(panel, "", "seccion", xalign=0.5)
+        self._fin_texto = etiqueta(panel, "", "muted", xalign=0.5, wrap=True, max_chars=48)
         self._fin_texto.set_justify(Gtk.Justification.CENTER)
-        fila = caja(False, 8)
+        fila = caja(False, 10)
         fila.set_halign(Gtk.Align.CENTER)
-        boton(fila, "Volver", self._salir_reproductor, "secondary")
+        fila.set_margin_top(e(8))
+        self._fin_repetir = boton(fila, "Ver otra vez", self._repetir, "primary",
+                                  icono_nombre="reiniciar", recortar=False)
         if self._siguiente:
-            boton(fila, "Siguiente episodio", self._siguiente_episodio_ahora,
-                  "primary", icono_nombre="media-skip-forward-symbolic")
-        boton(fila, "Repetir", self._repetir, "ghost",
-              icono_nombre="view-refresh-symbolic")
+            boton(fila, "Siguiente capítulo", self._siguiente_episodio_ahora, "tonal",
+                  icono_nombre="siguiente", recortar=False)
+        boton(fila, "Volver", self._salir_reproductor, "tonal", recortar=False)
         meter(panel, fila)
         return panel
 
     def _construir_siguiente(self):
-        panel = caja(False, 12, "next-up")
-        panel.set_margin_start(18)
-        panel.set_margin_end(18)
-        panel.set_margin_bottom(8)
+        panel = caja(False, 16, "next-up")
         texto = caja(True, 2)
-        etiqueta(texto, "A CONTINUACIÓN", "next-label")
-        etiqueta(texto, self._siguiente.get("name") or "Siguiente episodio",
-                "section-sm", wrap=True, lineas=1)
+        etiqueta(texto, "Sigue", "dim")
+        serie = self._player_ctx.get("serie") or {}
+        nombre = limpiar_titulo_episodio(self._siguiente.get("name"), serie.get("name") or "")
+        etiqueta(texto, f"T{self._siguiente.get('season') or '?'} "
+                        f"E{self._siguiente.get('episode_num') or '?'}  ·  {nombre}", "nombre")
         meter(panel, texto, True)
-        boton(panel, "Reproducir ahora", self._siguiente_episodio_ahora, "primary",
-              icono_nombre="media-playback-start-symbolic")
+        b = boton(panel, "Ver ahora", self._siguiente_episodio_ahora, "primary",
+                  icono_nombre="play", recortar=False)
+        b.set_valign(Gtk.Align.CENTER)
         return panel
 
     # ------------------------------------------------------------------ controles
@@ -320,13 +360,9 @@ class PlayerMixin(ZappingMixin):
         return False
 
     def _alternar_silencio(self):
-        if not self.player:
-            return
-        mudo = bool(self.player.get("mute"))
-        self.player.command("set_property", "mute", not mudo)
-        self._poner_icono(self._volumen_btn,
-                          "audio-volume-muted-symbolic" if not mudo
-                          else "audio-volume-high-symbolic", 16)
+        if self.player:
+            self.player.command("set_property", "mute", not self.player.get("mute"))
+            self._actualizar_icono_volumen()
 
     def _alternar_pausa(self):
         if not self.player:
@@ -337,98 +373,65 @@ class PlayerMixin(ZappingMixin):
         self._actividad_reproductor()
 
     def _actualizar_boton_pausa(self):
-        if not getattr(self, "_btn_pausa", None):
-            return
-        nombre = ("media-playback-start-symbolic" if self._pausado
-                  else "media-playback-pause-symbolic")
-        self._poner_icono(self._btn_pausa, nombre, 20)
-
-    @staticmethod
-    def _poner_icono(boton, nombre, tam):
-        for hijo in boton.get_children():
-            if isinstance(hijo, Gtk.Image):
-                hijo.set_from_icon_name(nombre, Gtk.IconSize.BUTTON)
-                hijo.set_pixel_size(tam)
-                return
-        boton.add(icono(nombre, tam))
-        boton.show_all()
+        self._btn_pausa.get_child().poner("play" if self._pausado else "pausa")
+        self._btn_pausa.set_tooltip_text("Continuar (Espacio)" if self._pausado else "Pausar (Espacio)")
 
     def _actualizar_icono_volumen(self):
-        if not getattr(self, "_volumen_btn", None):
-            return
-        valor = int(self._volumen.get_value()) if getattr(self, "_volumen", None) else 100
-        if valor <= 0:
-            nombre = "audio-volume-muted-symbolic"
-        elif valor < 45:
-            nombre = "audio-volume-low-symbolic"
-        elif valor < 85:
-            nombre = "audio-volume-medium-symbolic"
-        else:
-            nombre = "audio-volume-high-symbolic"
-        self._poner_icono(self._volumen_btn, nombre, 16)
+        valor = self._volumen.get_value()
+        mudo = valor <= 0 or bool(self.player and self.player.get("mute"))
+        self._volumen_btn.get_child().poner("mudo" if mudo else
+                                            "volumen_bajo" if valor < 50 else "volumen")
+        self._volumen_btn.set_tooltip_text("Activar el sonido (M)" if mudo else "Silenciar (M)")
 
     def _saltar(self, segundos):
         if not self.player or self._player_ctx["kind"] == "live":
             return
         self.player.seek(segundos, "relative")
 
-    def _menu_pistas(self, icono_nombre, tipo, tooltip):
-        boton_menu = Gtk.MenuButton()
-        boton_menu.set_relief(Gtk.ReliefStyle.NONE)
-        boton_menu.get_style_context().add_class("icon")
-        boton_menu.get_style_context().add_class("player-btn")
-        boton_menu.add(icono(icono_nombre, 16))
-        boton_menu.set_tooltip_text(tooltip)
-        popover = Gtk.Popover()
-        lista = caja(True, 2, "dropdown-list")
-        popover.add(lista)
-        popover.show_all()
-        boton_menu.set_popover(popover)
-        boton_menu._lista = lista
-        boton_menu._tipo = tipo
-        boton_menu.connect("clicked", self._poblar_pistas)
-        return boton_menu
-
-    def _poblar_pistas(self, boton):
-        lista = boton._lista
-        for hijo in lista.get_children():
-            hijo.destroy()
-        tipo = boton._tipo
-        actual = self.player.get("aid" if tipo == "audio" else "sid") if self.player else None
-        opciones = []
-        if self.player:
-            for pista in self.player.tracks():
-                if pista.get("type") != tipo:
-                    continue
-                etiqueta_pista = pista.get("title") or pista.get("lang") or \
-                    f"Pista {pista.get('id')}"
-                if pista.get("lang") and pista.get("title"):
-                    etiqueta_pista = f"{pista['title']} · {pista['lang']}"
-                opciones.append((etiqueta_pista, pista.get("id")))
-        if tipo == "sub":
-            opciones.insert(0, ("Desactivados", "no"))
-        if not opciones:
-            opciones = [("Sin pistas disponibles", None)]
+    def _menu_pistas(self, tipo):
+        """Lista de audios o subtítulos. Es un menú con ventana propia: así siempre
+        queda encima del video, que ocupa su propia ventana."""
+        pistas = [p for p in self.player.tracks() if p.get("type") == tipo] if self.player else []
+        actual = next((p.get("id") for p in pistas if p.get("selected")), "no")
+        opciones = nombres_de_pistas(pistas)
+        if tipo == "sub" and opciones:
+            opciones.insert(0, ("Sin subtítulos", "no"))
+        menu = Gtk.Menu()
+        menu.attach_to_widget(self._audio_btn if tipo == "audio" else self._sub_btn, None)
+        grupo = None
         for texto, ident in opciones:
-            item = Gtk.Button()
-            item.set_relief(Gtk.ReliefStyle.NONE)
-            item.get_style_context().add_class("dropdown-list")
-            if ident is not None and ident == actual:
-                item.get_style_context().add_class("active")
-            marca = "✓  " if ident is not None and ident == actual else ""
-            texto_item = Gtk.Label(label=marca + str(texto))
-            texto_item.set_xalign(0)
-            item.add(texto_item)
-            if ident is not None:
-                item.connect("clicked",
-                             lambda _w, i=ident, t=tipo: self._elegir_pista(t, i))
-            lista.pack_start(item, False, False, 0)
-        lista.show_all()
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(grupo, texto)
+            grupo = grupo or item
+            item.set_active(ident == actual)
+            item.connect("activate", self._elegir_pista, tipo, ident, texto)
+            menu.append(item)
+        if not opciones:
+            item = Gtk.MenuItem(label="Este video no trae subtítulos" if tipo == "sub"
+                                else "Este video tiene un solo audio")
+            item.set_sensitive(False)
+            menu.append(item)
+        menu.show_all()
+        menu.connect("deactivate", self._menu_cerrado)
+        self._menu_abierto = menu
+        menu.popup_at_widget(self._audio_btn if tipo == "audio" else self._sub_btn,
+                             Gdk.Gravity.NORTH_EAST, Gdk.Gravity.SOUTH_EAST, None)
 
-    def _elegir_pista(self, tipo, ident):
-        if not self.player:
-            return
-        self.player.command("set_property", "aid" if tipo == "audio" else "sid", ident)
+    def _menu_cerrado(self, _menu):
+        self._menu_abierto = None
+        self._actividad_reproductor()
+
+    def _elegir_pista(self, item, tipo, ident, texto):
+        if item.get_active() and self.player:
+            self.player.command("set_property", "aid" if tipo == "audio" else "sid", ident)
+            self._recordar_idioma(tipo, ident)
+
+    # Lo que se elige en una película se respeta en la siguiente.
+    def _recordar_idioma(self, tipo, ident):
+        idioma = next((p.get("lang") for p in self.player.tracks()
+                       if p.get("type") == tipo and p.get("id") == ident), None)
+        if ident == "no" or idioma:
+            self.state["idioma_audio" if tipo == "audio" else "idioma_sub"] = idioma or "no"
+            self._guardar_estado()
 
     def _alternar_pantalla(self):
         if self._es_pantalla_completa():
@@ -438,14 +441,13 @@ class PlayerMixin(ZappingMixin):
         self._actividad_reproductor()
 
     def _actualizar_boton_pantalla(self):
-        boton_pantalla = getattr(self, "_btn_pantalla", None)
-        if not self._en_reproductor or boton_pantalla is None:
-            return
-        nombre = ("view-restore-symbolic" if self._es_pantalla_completa()
-                  else "view-fullscreen-symbolic")
-        self._poner_icono(boton_pantalla, nombre, 17)
+        if self._en_reproductor:
+            llena = self._es_pantalla_completa()
+            self._btn_pantalla.get_child().poner("reducir" if llena else "completa")
+            self._btn_pantalla.set_tooltip_text("Salir de pantalla completa (F)" if llena
+                                                else "Pantalla completa (F)")
 
-    # ------------------------------------------------------------------ controles
+    # ------------------------------------------------------------------ controles a la vista
     # Los controles se ocultan tras unos segundos sin actividad mientras se
     # reproduce, y reaparecen al mover el ratón, pulsar una tecla o pausar.
     OCULTAR_CONTROLES_TRAS = 3.0
@@ -541,7 +543,7 @@ class PlayerMixin(ZappingMixin):
         if (self._pausado or self._arrastrando or self._error_visible
                 or self._sobre_controles or self._fin_panel.get_visible()):
             return False
-        if self._audio_btn.get_active() or self._sub_btn.get_active():
+        if self._menu_abierto is not None:
             return False
         return time.monotonic() - self._ultima_actividad >= self.OCULTAR_CONTROLES_TRAS
 
@@ -557,7 +559,7 @@ class PlayerMixin(ZappingMixin):
             if actual and actual != self._wid_mpv:
                 # GTK o el gestor de ventanas recreó la superficie X
                 # (p. ej. al entrar en pantalla completa): reincrustar mpv
-                # para que el vídeo no se escape a una ventana aparte.
+                # para que el video no se escape a una ventana aparte.
                 self._reincrustar(actual)
                 if not self.player:
                     return False
@@ -574,7 +576,6 @@ class PlayerMixin(ZappingMixin):
                     if self._siguiente and (dur - pos) <= 45:
                         if not self._siguiente_panel.get_visible():
                             self._siguiente_panel.show_all()
-                    self._reloj.set_text(formatear_tiempo(max(0, dur - pos), horas=False))
                 self._guardar_progreso(pos, dur)
         if self._pausado != bool(self.player.get("pause")):
             self._pausado = bool(self.player.get("pause"))
@@ -605,8 +606,9 @@ class PlayerMixin(ZappingMixin):
             pass
         try:
             self.player = MpvPlayer(wid=xid, volume=self.state.get("volumen", 100))
-            self.player.start(self._player_url, start=pos, live=live,
-                              title=self._player_titulo)
+            self.player.start(self._player_url, start=pos, live=live, title=self._player_titulo,
+                              audio=self.state.get("idioma_audio"),
+                              subs=self.state.get("idioma_sub"))
             if pausado:
                 self.player.command("set_property", "pause", True)
         except MpvError as error:
@@ -616,7 +618,7 @@ class PlayerMixin(ZappingMixin):
 
     def _estado_subtitulo(self):
         if self._player_ctx["kind"] == "live":
-            return "TV en vivo"
+            return self._nombre_cat(self._player_ctx["row"])
         if self._pausado:
             return "En pausa"
         return self._player_sub
@@ -684,14 +686,16 @@ class PlayerMixin(ZappingMixin):
         if self._siguiente:
             self._siguiente_episodio_ahora()
             return
-        self._fin_titulo.set_text("Reproducción terminada")
+        self._fin_titulo.set_text("Se terminó")
         self._fin_texto.set_text(self._player_titulo)
+        actualizar_boton(self._fin_repetir, "Ver otra vez")
         self._fin_panel.show_all()
         self._mostrar_controles()
 
     def _mostrar_error_player(self, mensaje):
         self._fin_titulo.set_text("No se pudo reproducir")
         self._fin_texto.set_text(mensaje)
+        actualizar_boton(self._fin_repetir, "Reintentar")
         self._fin_panel.show_all()
         self._error_visible = True
         self._mostrar_controles()
@@ -700,7 +704,8 @@ class PlayerMixin(ZappingMixin):
         ctx = self._player_ctx
         if not ctx:
             return
-        self._reproducir(ctx["kind"], ctx["row"], resume=False, start=0,
+        fallo = self._error_visible
+        self._reproducir(ctx["kind"], ctx["row"], resume=fallo, start=None if fallo else 0,
                          volver=ctx["volver"], serie=ctx.get("serie"),
                          temporada=ctx.get("temporada"),
                          episodios=ctx.get("episodios"))
@@ -774,21 +779,18 @@ class PlayerMixin(ZappingMixin):
     # ------------------------------------------------------------------ títulos
     def _titulo_reproductor(self, kind, row, serie):
         if kind == "episode":
-            return serie.get("name") if serie else (row.get("series_name") or row.get("name") or "Episodio")
-        return row.get("name") or APP
+            return titulo_visible(serie or {}) or row.get("series_name") or row.get("name") or "Capítulo"
+        return (titulo_visible(row) if kind == "movie" else row.get("name")) or APP
 
     def _subtitulo_reproductor(self, kind, row, serie, temporada):
         if kind == "live":
-            return f"TV en vivo  ·  {APP}"
+            return self._nombre_cat(row)
         if kind == "movie":
-            anio = str(row.get("year") or "")[:4]
-            partes = ["Película"]
-            if anio.isdigit():
-                partes.append(anio)
-            return "  ·  ".join(partes)
-        numero = str(row.get("episode_num") or "?").zfill(2)
-        nombre = row.get("name") or ""
-        return f"T{temporada or row.get('season') or '?'} E{numero}  ·  {nombre}"
+            return "  ·  ".join(p for p in ("Película", anio_de(row)) if p)
+        nombre = limpiar_titulo_episodio(row.get("name"), (serie or {}).get("name")
+                                         or row.get("series_name") or "")
+        return (f"T{temporada or row.get('season') or '?'} E{row.get('episode_num') or '?'}"
+                f"  ·  {nombre}")
 
     # ------------------------------------------------------------------ salida
     def _salir_reproductor(self):
@@ -797,6 +799,7 @@ class PlayerMixin(ZappingMixin):
         self._detener_reproductor(guardar=True)
         self._restaurar_ventana()
         self._en_reproductor = False
+        self._cambio = "entrada"
         self._player_ctx = None
         self._siguiente = None
         if volver:
@@ -859,6 +862,9 @@ class PlayerMixin(ZappingMixin):
             return True
         if evento.keyval in (Gdk.KEY_m, Gdk.KEY_M):
             self._alternar_silencio()
+            return True
+        if evento.keyval in (Gdk.KEY_a, Gdk.KEY_A, Gdk.KEY_s, Gdk.KEY_S):
+            self._menu_pistas("audio" if evento.keyval in (Gdk.KEY_a, Gdk.KEY_A) else "sub")
             return True
         if evento.keyval in (Gdk.KEY_n, Gdk.KEY_N):
             self._siguiente_episodio_ahora()

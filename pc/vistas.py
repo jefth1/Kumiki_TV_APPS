@@ -1,19 +1,82 @@
-"""Vistas de Inicio, catálogos y búsqueda."""
-from datetime import date, datetime
-import math
+"""Inicio, Películas y series, y búsqueda."""
 import time
-from gi.repository import Gtk, GLib
+from datetime import datetime
+from threading import Thread
 
-from servicio import programa_actual
-from util import (coincide, normalizar, clave, orden_value, rating,
-                  formatear_tiempo, recortar, limpiar_categoria, duracion_legible,
-                  anio_de, titulo_visible)
-from componentes import (caja, meter, etiqueta, boton, boton_icono, icono,
-                         separador, seccion, estado_vacio, estado_error,
-                         estado_cargando, esqueleto_grid, TarjetaPoster,
-                         TarjetaAncha, TarjetaLive, menu_opciones, rejilla)
-from carteles import Cartel
-from comun import TABS, PAGINA
+from gi.repository import GLib, Gtk
+
+from armazon import MARGEN, SECCIONES
+from comun import TABS
+from componentes import (Esqueleto, Pendiente, Segmentos, TarjetaPoster, Tira, angosta, boton,
+                         boton_icono, caja, clases, en_rejilla, entera, estado_error, estado_vacio,
+                         etiqueta, formas_carteles, menu_opciones, meter,
+                         poner_clase, rejilla, sin_autodesplazar)
+from medidas import e
+from movimiento import Desplazamiento
+from util import (clave, duracion_legible, limpiar_categoria, normalizar,
+                  titulo_visible)
+from virtual import RejillaVirtual
+
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+         "octubre", "noviembre", "diciembre")
+CINE = (("Películas", "Películas"), ("Series", "Series"), ("A medias", "A medias"),
+        ("Mi lista", "Mi lista"))
+ORDENES = ("Recientes", "De la A a la Z", "Mejor calificadas")
+NOVEDADES = 24
+
+
+def fecha_de_hoy():
+    ahora = datetime.now()
+    return f"{DIAS[ahora.weekday()].capitalize()} {ahora.day} de {MESES[ahora.month - 1]}  ·  {ahora:%H:%M}"
+
+
+def cuantos(n, uno, varios):
+    return f"{n:,} {uno if n == 1 else varios}"
+
+
+class Riel(Gtk.ScrolledWindow):
+    """Las categorías, a la izquierda de la lista."""
+
+    ANCHO = 226
+
+    def __init__(self, opciones, activa, al_elegir):
+        super().__init__()
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.set_can_focus(False)
+        self.set_size_request(e(self.ANCHO), -1)
+        lista = caja(True, 2)
+        lista.set_margin_end(e(8))
+        lista.set_margin_bottom(e(24))
+        self.botones, self._totales = {}, {}
+        self.activa = activa
+        for valor, nombre, total in opciones:
+            b = clases(Gtk.Button(), "categoria")
+            fila = caja(False, 8)
+            meter(fila, angosta(etiqueta(None, nombre, tooltip=nombre)), True)
+            if total is not None:
+                self._totales[valor] = entera(etiqueta(fila, f"{total:,}", "numero"))
+            b.add(fila)
+            b.connect("clicked", lambda _w, v=valor: al_elegir(v))
+            poner_clase(b, "active", valor == activa)
+            self.botones[valor] = meter(lista, b)
+        self.add(lista)
+        sin_autodesplazar(self)
+        self.suave = Desplazamiento(self)
+
+    def elegir(self, valor):
+        self.activa = valor
+        for v, b in self.botones.items():
+            poner_clase(b, "active", v == valor)
+
+    def poner_total(self, valor, total):
+        self._totales[valor].set_text(f"{total:,}")
+
+    def enfocar_activa(self):
+        b = self.botones.get(self.activa) or next(iter(self.botones.values()), None)
+        if b is not None:
+            b.grab_focus()
+        return b is not None
 
 
 class VistasMixin:
@@ -21,196 +84,107 @@ class VistasMixin:
     def home(self):
         self.tab_actual = "Inicio"
         self._actualizar_nav("Inicio")
-        pagina = self._pagina()
-        if self.catalogo_error:
-            estado_error(
-                pagina, "No pudimos cargar tu catálogo", self.catalogo_error,
-                reintentar=self._recargar_catalogo,
-                secundario=lambda: self.go("Mi cuenta"),
-                secundario_texto="Revisar cuenta",
-            )
-            self.show_all()
-            return
-        if not self.catalogo_cargado:
-            self._esqueleto_home(pagina)
-            self._asegurar_catalogo()
-            self.show_all()
-            return
-        self._home_contenido(pagina)
-        self.show_all()
+        pagina = self._pagina("¿Qué quieres ver?", fecha_de_hoy(), margen=0)
+        ticket = self.ticket
 
-    def _esqueleto_home(self, pagina):
-        hero = Gtk.Box()
-        hero.get_style_context().add_class("skeleton")
-        hero.set_size_request(-1, 360)
-        meter(pagina, hero)
-        etiqueta(pagina, "Cargando tu catálogo…", "muted")
-        fila = caja(False, 14)
-        fila.set_homogeneous(True)
-        for _ in range(3):
-            bloque = Gtk.Box()
-            bloque.get_style_context().add_class("skeleton")
-            bloque.set_size_request(-1, 150)
-            meter(fila, bloque, True)
-        meter(pagina, fila)
-        esqueleto_grid(pagina, 1, 5, 130)
+        def reloj():
+            if ticket != self.ticket or self._banda_sub is None:
+                return False
+            self._banda_sub.set_text(fecha_de_hoy())
+            return True
+
+        GLib.timeout_add_seconds(20, reloj)
+        if self.catalogo_error and not self.catalogo_cargado:
+            estado_error(pagina, "No pudimos cargar tu catálogo", self.catalogo_error,
+                         reintentar=self._recargar_catalogo,
+                         secundario=lambda: self.go("Mi cuenta"), secundario_texto="Ver tu cuenta")
+        elif not self.catalogo_cargado:
+            hueco = Esqueleto(lambda w, h: ((e(MARGEN), e(4), e(200), e(20), e(10)),
+                                            *((e(MARGEN) + i * e(408), e(44), e(396), e(166), e(14))
+                                              for i in range(4)),
+                                            (e(MARGEN), e(250), e(180), e(20), e(10)),
+                                            *((e(MARGEN) + i * e(170), e(290), e(158), e(237), e(12))
+                                              for i in range(14))), e(560))
+            meter(pagina, hueco)
+            self._asegurar_catalogo()
+        else:
+            self._home_contenido(pagina)
+        self.show_all()
+        self._volver_a_su_lugar("Inicio")
 
     def _home_contenido(self, pagina):
-        destacado = self._destacado()
-        if destacado:
-            self._hero(pagina, destacado)
+        pendientes = self._continuar(12)
+        canales = self._mis_canales()
+        if not pendientes and not canales:
+            self._primer_uso(pagina)
+        if pendientes:
+            tira = meter(pagina, Tira("Seguir viendo", MARGEN,
+                                      lambda: self.go("A medias"), gap=14))
+            for item in pendientes:
+                tira.agregar(self._pendiente(item))
+        if canales:
+            self._tira_canales(pagina, canales)
+        vistos = {i["llave"] for i in pendientes}
+        for tipo, titulo, tab in (("movie", "Películas nuevas", "Películas"),
+                                  ("series", "Series con novedades", "Series")):
+            nuevas = [r for r in self.catalogo.ordenadas(tipo, 0)[:NOVEDADES + 12]
+                      if clave(tipo, r) not in vistos][:NOVEDADES]
+            if not nuevas:
+                continue
+            # La tarjeta trae 6 px de aire para el foco: la tira empieza esos px antes.
+            tira = meter(pagina, Tira(titulo, MARGEN, lambda t=tab: self.go(t), gap=4))
+            tira.fila.set_margin_start(e(MARGEN - 7))
+            tira.llenar(nuevas, self._tarjeta(tipo))
 
-        continuar = self._continuar()
-        if continuar:
-            self._seccion_accion(pagina, "Continuar viendo", "", None)
-            self._fila_ancha(pagina, continuar)
-        else:
-            picks = self._picks()
-            if picks:
-                self._seccion_accion(pagina, "Para ver hoy", "", None)
-                self._fila_ancha(pagina, picks)
+    def _tarjeta(self, tipo):
+        return lambda fila: TarjetaPoster(self._abrir_tarjeta, TarjetaPoster.ANCHO).poner(tipo, fila)
 
-        self._mis_canales_inicio(pagina)
+    def _primer_uso(self, pagina):
+        zona = caja(True, 16)
+        zona.set_margin_start(e(MARGEN))
+        zona.set_margin_end(e(MARGEN))
+        etiqueta(zona, "Aquí podrás retomar tus películas y series, y tener a la mano tus canales.",
+                 "muted", wrap=True)
+        fila = caja(False, 12)
+        boton(fila, "Ver TV en vivo", lambda: self.go("TV en vivo"), "primary grande",
+              icono_nombre="tv")
+        boton(fila, "Ver películas y series", lambda: self.go("Películas"), "tonal grande",
+              icono_nombre="cine")
+        meter(zona, fila)
+        meter(pagina, zona)
 
-    def _destacado(self):
-        """Cambia cada día: uno de los 40 estrenos recientes mejor valorados."""
-        peliculas = [r for r in self.rows.get("movie", [])
-                     if (r.get("cover") or r.get("stream_icon")) and r.get("plot")]
-        recientes = sorted((r for r in peliculas if rating(r) >= 6.5),
-                           key=orden_value, reverse=True)[:40]
-        if recientes:
-            return recientes[date.today().toordinal() % len(recientes)]
-        if not peliculas:
-            return None
-        return max(peliculas, key=lambda r: (rating(r), orden_value(r)))
-
-    def _hero(self, pagina, row):
-        capa = Gtk.Overlay()
-        fondo = Cartel(self._fondo(row, True), height=380, radius=18,
-                       fit="cover", max_px=1600, scrim="hero")
-        capa.add(fondo)
-        self._pedir_fondo_panoramico(row, fondo)
-
-        contenido = caja(False, 26, margen=34, clase="hero-content")
-        contenido.set_halign(Gtk.Align.FILL)
-        contenido.set_valign(Gtk.Align.FILL)
-
-        texto = caja(True, 10)
-        texto.set_size_request(520, -1)
-        texto.set_valign(Gtk.Align.CENTER)
-        etiqueta(texto, titulo_visible(row), "hero-title", wrap=True, lineas=2,
-                 max_chars=28)
-        etiqueta(texto, self._meta_destacado(row), "hero-meta")
-        sinopsis = recortar(row.get("plot") or "", 260)
-        if sinopsis:
-            etiqueta(texto, sinopsis, "hero-plot", wrap=True, lineas=3, max_chars=64)
-        acciones = caja(False, 9)
-        progreso = self.state["progreso"].get(clave("movie", row))
-        if progreso and progreso.get("seconds", 0) > 30:
-            boton(acciones, "Reanudar · " + formatear_tiempo(progreso["seconds"], horas=False),
-                  lambda: self._reproducir("movie", row, resume=True,
-                                           volver=lambda: self.go("Inicio")),
-                  "primary", icono_nombre="media-playback-start-symbolic")
-        else:
-            boton(acciones, "Reproducir",
-                  lambda: self._reproducir("movie", row, resume=True,
-                                           volver=lambda: self.go("Inicio")),
-                  "primary", icono_nombre="media-playback-start-symbolic")
-        self._boton_favorito(acciones, "movie", row)
-        boton(acciones, "Ver ficha", lambda: self.detail("movie", row), "ghost")
-        meter(texto, acciones)
-        meter(contenido, texto, False)
-
-        if row.get("cover") or row.get("stream_icon"):
-            marco = caja(False, 0, "poster-shadow")
-            marco.set_size_request(162, 232)
-            marco.set_valign(Gtk.Align.CENTER)
-            marco.add(Cartel(row.get("cover") or row.get("stream_icon"),
-                             height=232, radius=14, max_px=520, width=162))
-            contenido.pack_end(marco, False, False, 0)
-
-        capa.add_overlay(contenido)
-        meter(pagina, capa)
-
-    def _pedir_fondo_panoramico(self, row, cartel):
-        """Las listas no traen fondo panorámico: se pide a la ficha y se cambia."""
-        if self._fondo(row, True) != (row.get("cover") or row.get("stream_icon")
-                                      or row.get("movie_image")):
-            return
-        ident = row.get("stream_id")
-        if not ident or not self.api:
-            return
-
-        def aplicar(datos):
-            if not isinstance(datos, dict):
-                return
-            self.movie_cache[str(ident)] = datos
-            info = datos.get("info") or {}
-            fondo = info.get("backdrop_path") if isinstance(info, dict) else None
-            if isinstance(fondo, list):
-                fondo = fondo[0] if fondo else None
-            if isinstance(fondo, str) and fondo.startswith("https://") \
-                    and cartel.get_parent() is not None:
-                cartel.cambiar(fondo)
-
-        guardado = self.movie_cache.get(str(ident))
-        if guardado:
-            aplicar(guardado)
-            return
-        api = self.api
-        self._hilo(lambda: api.pedir("get_vod_info", vod_id=ident), aplicar,
-                   lambda _m: None)
-
-    def _meta_destacado(self, row):
-        partes = []
-        anio = anio_de(row)
-        if anio.isdigit():
-            partes.append(anio)
-        genero = str(row.get("genre") or "").split(",")[0].strip()
-        if genero:
-            partes.append(genero)
-        nota = rating(row)
-        if nota:
-            partes.append(f"★ {nota:.1f}")
-        return "   ·   ".join(partes)
-
-    def _fondo(self, row, ancho=False):
-        backdrop = row.get("backdrop_path")
-        if isinstance(backdrop, list) and backdrop:
-            return backdrop[0]
-        if isinstance(backdrop, str) and backdrop.startswith("http"):
-            return backdrop
-        return row.get("cover") or row.get("stream_icon") or row.get("movie_image")
-
-    def _seccion_accion(self, pagina, titulo, texto, fn):
-        fila = caja(False, 10)
-        etiqueta(fila, titulo, "section")
-        meter(fila, caja(False, 0), True)
-        if texto and fn:
-            boton(fila, texto, fn, "ghost")
-        meter(pagina, fila)
-        return fila
-
-    def _fila_ancha(self, pagina, items):
-        fila = caja(False, 14)
-        fila.set_homogeneous(True)
-        for item in items:
-            tarjeta = TarjetaAncha(item, self._abrir_continuar)
-            meter(fila, tarjeta, True)
-        meter(pagina, fila)
+    # ------------------------------------------------------------------ a medias
+    def _pendiente(self, item):
+        return Pendiente(item, self._abrir_continuar, self._ver_ficha_pendiente,
+                         self._quitar_pendiente)
 
     def _abrir_continuar(self, item):
-        self._reproducir(item["kind"], item["row"], resume=True,
-                         volver=lambda: self.go("Inicio"))
+        tab = self.tab_actual
+        serie = self._serie_de_fila(item["row"]) if item["kind"] == "episode" else None
+        self._reproducir(item["kind"], item["row"], resume=True, serie=serie,
+                         temporada=item["row"].get("season"), volver=lambda: self.go(tab))
 
-    def _continuar(self):
-        progreso = self.state.get("progreso") or {}
+    def _ver_ficha_pendiente(self, item):
+        tipo = "series" if item["kind"] == "episode" else "movie"
+        row = self._fila_por_clave(tipo, item["row"]) if tipo == "movie" \
+            else self._serie_de_fila(item["row"])
+        if row is None:
+            self._notificar("Este título ya no está en el catálogo", "error")
+            return
+        self.detail(tipo, row)
+
+    def _quitar_pendiente(self, item):
+        self.state["progreso"].pop(item["llave"], None)
+        self._guardar_estado()
+        self._notificar("Quitado de Seguir viendo", "check")
+        self._refrescar_vista()
+
+    def _continuar(self, limite=None):
         items = []
-        for orden, (llave, valor) in enumerate(progreso.items()):
+        for orden, (llave, valor) in enumerate((self.state.get("progreso") or {}).items()):
             if not isinstance(valor, dict):
                 continue
-            kind = valor.get("kind")
-            row = valor.get("row")
+            kind, row = valor.get("kind"), valor.get("row")
             if kind not in ("movie", "episode") or not isinstance(row, dict):
                 continue
             try:
@@ -220,412 +194,306 @@ class VistasMixin:
                 continue
             if segundos < 20 or (duracion and segundos >= duracion - 30):
                 continue
-            row = dict(row)
-            actual = self._fila_por_clave(kind, row)
-            if actual:
-                for campo in ("name", "cover", "stream_icon", "movie_image",
-                              "year", "series_name", "season", "episode_num",
-                              "series_id", "container_extension", "plot",
-                              "genre", "rating", "duration"):
-                    if not row.get(campo) and actual.get(campo):
-                        row[campo] = actual.get(campo)
-            if kind == "episode":
-                titulo = row.get("series_name") or "Serie"
-                numero = str(row.get("episode_num") or "?").zfill(2)
-                meta = f"T{row.get('season') or '?'} E{numero}  ·  {row.get('name') or ''}"
-                fondo = self._fondo(row, True)
-                if not fondo:
-                    serie = self._serie_de_fila(row)
-                    fondo = self._fondo(serie or {}, True)
-            else:
-                titulo = titulo_visible(row, "Película")
-                partes = [anio_de(row), "Película"]
-                meta = "  ·  ".join(p for p in partes if p)
-                fondo = self._fondo(row, True)
-            fraccion = (segundos / duracion) if duracion else 0.0
-            restante = (f"Quedan {duracion_legible(duracion - segundos)}"
-                        if duracion else f"Vas en el minuto {segundos // 60}")
-            items.append({
-                "kind": kind, "row": row, "titulo": titulo, "meta": meta,
-                "fondo": fondo, "fraccion": fraccion, "restante": restante,
-                "_orden": int(valor.get("updated") or 0) * 100000 + orden,
-            })
-        items.sort(key=lambda x: x["_orden"], reverse=True)
+            items.append((int(valor.get("updated") or 0), orden, llave, kind, dict(row),
+                          segundos, duracion))
+        items.sort(reverse=True, key=lambda x: x[:2])
         # El proveedor repite títulos (audio latino, subtitulado…): se muestra
-        # solo la versión vista más recientemente.
+        # solo la versión vista más recientemente, y un capítulo por serie.
         unicos, vistos = [], set()
-        for item in items:
-            row = item["row"]
-            if item["kind"] == "episode":
-                firma = ("episode", normalizar(row.get("series_name")),
-                         str(row.get("season")), str(row.get("episode_num")))
-            else:
-                firma = ("movie", normalizar(row.get("name")))
+        for _, _, llave, kind, row, segundos, duracion in items:
+            firma = (kind, normalizar(row.get("series_name") if kind == "episode"
+                                      else row.get("name")))
             if firma in vistos:
                 continue
             vistos.add(firma)
-            unicos.append(item)
-        return unicos[:3]
+            actual = self._fila_por_clave(kind, row) or {}
+            for campo in ("name", "cover", "stream_icon", "movie_image", "year", "series_name",
+                          "season", "episode_num", "series_id", "container_extension", "rating"):
+                if not row.get(campo) and actual.get(campo):
+                    row[campo] = actual[campo]
+            restante = (f"Quedan {duracion_legible(duracion - segundos)}" if duracion
+                        else f"Vas en el minuto {segundos // 60}")
+            if kind == "episode":
+                titulo = titulo_visible({"name": row.get("series_name")}, "Serie")
+                restante = f"T{row.get('season') or '?'} E{row.get('episode_num') or '?'}  ·  {restante}"
+            else:
+                titulo = titulo_visible(row, "Película")
+            items_cartel = (actual.get("cover") or actual.get("stream_icon") or row.get("cover")
+                            or row.get("stream_icon"))
+            unicos.append({"kind": kind, "row": row, "llave": llave, "titulo": titulo,
+                           "meta": restante, "cartel": items_cartel,
+                           "fraccion": segundos / duracion if duracion else None})
+            if limite and len(unicos) >= limite:
+                break
+        return unicos
 
-    def _picks(self):
-        """Sin nada que continuar: estrenos bien valorados (serie, película, serie),
-        sin repetir el destacado del día."""
-        destacado = self._destacado()
-        vistos = {clave("movie", destacado)} if destacado else set()
-        fuentes = {}
-        for kind in ("series", "movie"):
-            filas = [r for r in self.rows.get(kind, [])
-                     if r.get("cover") and rating(r) >= 6.5]
-            filas.sort(key=orden_value, reverse=True)
-            if not filas:
-                filas = sorted((r for r in self.rows.get(kind, []) if r.get("cover")),
-                               key=rating, reverse=True)
-            fuentes[kind] = iter(filas[:60])
-        items = []
-        for kind in ("series", "movie", "series"):
-            for row in fuentes[kind]:
-                llave = clave(kind, row)
-                if llave not in vistos:
-                    vistos.add(llave)
-                    items.append(self._item_ancho(kind, row))
-                    break
-        return items
-
-    def _item_ancho(self, kind, row):
-        return {
-            "kind": kind, "row": row, "titulo": titulo_visible(row),
-            "meta": "  ·  ".join(p for p in [anio_de(row),
-                                             "Serie" if kind == "series" else "Película"] if p),
-            "fondo": self._fondo(row, True), "fraccion": None, "restante": "",
-        }
-
-    def _cargar_epg(self, tarjeta):
-        canal = tarjeta.row.get("stream_id")
-        if canal is None:
-            tarjeta.mostrar_error()
+    # ------------------------------------------------------------------ películas y series
+    def library(self, tab):
+        """Una sola pantalla con cuatro pestañas: al cambiar entre ellas no se rearma."""
+        self.tab_actual = self._cine_tab = tab
+        self._actualizar_nav(tab)
+        ctx = self._cine
+        if ctx and ctx["ticket"] == self.ticket and self.catalogo_cargado:
+            self._anotar_lugar()
+            self._vista = tab
+            self.escenario.preparar("zona")
+            ctx["segmentos"].elegir(tab)
+            self._llenar_cine(ctx, tab)
             return
-        guardado = self.epg_cache.get(canal)
-        if guardado and guardado[0] > time.time():
-            tarjeta.mostrar_epg(guardado[1], guardado[2])
-            return
-        api = self.api
+        segmentos = Segmentos(CINE, tab, self.go)
+        segmentos.set_margin_top(e(4 if self._compacto else 8))
+        raiz = self._pagina_sin_scroll("Películas y series", pie=segmentos)
+        zona = caja(False, 0)
+        meter(raiz, zona, True)
+        self._cine = ctx = {"ticket": self.ticket, "tab": tab, "segmentos": segmentos,
+                            "zona": zona}
+        if self.catalogo_error and not self.catalogo_cargado:
+            estado_error(zona, "No pudimos cargar el catálogo", self.catalogo_error,
+                         reintentar=self._recargar_catalogo,
+                         secundario=lambda: self.go("Mi cuenta"), secundario_texto="Ver tu cuenta")
+        elif not self.catalogo_cargado:
+            self._cine = None
+            hueco = Esqueleto(formas_carteles(lambda w: max(3, w // e(190))))
+            for poner in (hueco.set_margin_start, hueco.set_margin_end):
+                poner(e(MARGEN))
+            hueco.set_margin_top(e(20))
+            meter(zona, hueco, True)
+            self._asegurar_catalogo()
+        else:
+            self._llenar_cine(ctx, tab)
+        self.show_all()
 
-        def trabajo():
-            try:
-                datos = api.pedir("get_short_epg", stream_id=canal, limit=6)
-            except Exception:  # noqa: BLE001
-                self.epg_cache[canal] = (time.time() + 300, None, None)
-                GLib.idle_add(tarjeta.mostrar_error)
-                return
-            actual, siguiente = programa_actual((datos or {}).get("epg_listings") or [])
-            self.epg_cache[canal] = (time.time() + 600, actual, siguiente)
-            GLib.idle_add(self._epg_aplicar, tarjeta, actual, siguiente)
+    def _llenar_cine(self, ctx, tab):
+        ctx["tab"] = tab
+        self._rejilla = self._riel = None
+        for hijo in ctx["zona"].get_children():
+            hijo.destroy()
+        if tab == "A medias":
+            self._llenar_a_medias(ctx["zona"])
+        elif tab == "Mi lista":
+            self._llenar_mi_lista(ctx["zona"])
+        else:
+            self._llenar_catalogo(ctx["zona"], tab)
+        ctx["zona"].show_all()
 
-        self.epg_pool.submit(trabajo)
+    def _llenar_catalogo(self, zona, tab):
+        tipo = TABS[tab][0]
+        filtro = self.filtros.setdefault(tab, {"cat": "all", "order": 0})
+        cajones = self.catalogo.por_categoria[tipo]
+        opciones = [("all", "Todas", len(self.rows[tipo]))]
+        opciones += [(cid, limpiar_categoria(nombre), len(cajones[cid]))
+                     for cid, nombre in self.groups.get(tipo, {}).items() if cajones.get(cid)]
+        if filtro["cat"] not in {o[0] for o in opciones}:
+            filtro["cat"] = "all"
+
+        self._riel = Riel(opciones, filtro["cat"], lambda v: self._set_filtro(tab, "cat", v))
+        self._riel.set_margin_start(e(MARGEN - 12))
+        self._riel.set_margin_top(e(16))
+        meter(zona, self._riel)
+
+        columna = caja(True, 6)
+        columna.set_margin_start(e(16))
+        meter(zona, columna, True)
+        cabecera = caja(False, 8)
+        cabecera.set_margin_top(e(12))
+        cabecera.set_margin_end(e(MARGEN))
+        self._cine_nombre = etiqueta(cabecera, "", "seccion")
+        self._cine_total = etiqueta(cabecera, "", "numero muted")
+        self._cine_total.set_margin_start(e(6))
+        meter(cabecera, caja(), True)
+        self._cine_orden = caja()
+        meter(cabecera, self._cine_orden)
+        boton_icono(cabecera, "reiniciar", self._recargar_catalogo, "Actualizar catálogo")
+        meter(columna, cabecera)
+
+        self._rejilla = self._rejilla_posters(tipo)
+        meter(columna, self._rejilla, True)
+        lugar = self._lugares.get((tab, filtro["cat"], filtro["order"]), (0, 0))
+        self._aplicar_filtro(tab, *lugar)
+
+    def _rejilla_posters(self, tipo=None):
+        def medir(ancho):
+            columnas = max(2, round(ancho / e(186)))
+            celda = (ancho - e(8) * (columnas - 1)) // columnas
+            return columnas, TarjetaPoster.alto(celda)
+
+        def llenar(tarjeta, dato, _i):
+            tarjeta.poner(*(dato if tipo is None else (tipo, dato)))
+
+        return RejillaVirtual(lambda: self._mostrada(TarjetaPoster(self._abrir_tarjeta)), llenar,
+                              medir, hueco=(8, 8), margen=(0, 8, MARGEN - 6, 36))
 
     @staticmethod
-    def _epg_aplicar(tarjeta, actual, siguiente):
-        if tarjeta.get_parent() is not None:
-            tarjeta.mostrar_epg(actual, siguiente)
-        return False
+    def _mostrada(widget):
+        widget.show_all()
+        return widget
 
-    # ------------------------------------------------------------------ catálogos
-    def library(self, tab):
-        self.tab_actual = tab
-        self._actualizar_nav(tab)
-        pagina = self._pagina()
-        if self.catalogo_error:
-            estado_error(
-                pagina, "No pudimos cargar el catálogo", self.catalogo_error,
-                reintentar=self._recargar_catalogo,
-                secundario=lambda: self.go("Mi cuenta"),
-                secundario_texto="Revisar cuenta",
-            )
-            self.show_all()
-            return
-        if not self.catalogo_cargado:
-            etiqueta(pagina, tab, "title")
-            etiqueta(pagina, "Cargando catálogo…", "muted")
-            esqueleto_grid(pagina, 2, 6, 240)
-            self._asegurar_catalogo()
-            self.show_all()
-            return
-        self._library_contenido(pagina, tab)
-        self.show_all()
-
-    def _library_contenido(self, pagina, tab):
-        kind = TABS[tab][0]
-        total = len(self.rows.get(kind, []))
-        filtro = self.filtros.setdefault(tab, {"cat": "all", "order": 0, "page": 0})
-
-        cabecera = caja(False, 16)
-        izquierda = caja(True, 4)
-        etiqueta(izquierda, tab, "title")
-        minutos = max(0, int((time.time() - (self.catalogo_ts or time.time())) / 60))
-        actualizado = ("hace un momento" if minutos < 1 else
-                       "hace 1 minuto" if minutos == 1 else f"hace {minutos} minutos")
-        etiqueta(izquierda, f"{total:,} títulos  ·  Catálogo actualizado {actualizado}",
-                "muted")
-        meter(cabecera, izquierda, True)
-
-        derecha = caja(False, 8)
-        derecha.set_valign(Gtk.Align.CENTER)
-        opciones = ["Recientes", "A–Z", "Mejor valoradas", "Catálogo"]
-        from componentes import combo
-        combo(derecha, opciones, filtro["order"],
-              lambda indice: self._set_filtro(tab, "order", indice), ancho=170)
-        boton_icono(derecha, "view-refresh-symbolic", self._recargar_catalogo,
-                    "Actualizar catálogo")
-        meter(cabecera, derecha)
-        meter(pagina, cabecera)
-
-        self._fila_chips(pagina, tab, filtro)
-
-        contador = etiqueta(pagina, "", "dim")
-        es_live = TABS[tab][0] == "live"
-        flow = (rejilla(3, 5, 12, 12) if es_live else rejilla(4, 7))
-        meter(pagina, flow)
-
-        vacio = caja(True, 0)
-        vacio.set_no_show_all(True)
-        meter(pagina, vacio)
-
-        navegacion = caja(False, 8)
-        navegacion.set_halign(Gtk.Align.CENTER)
-        anterior = boton(navegacion, "‹  Anterior",
-                         lambda: self._cambiar_pagina(tab, -1), "secondary")
-        pagina_txt = etiqueta(navegacion, "", "dim")
-        siguiente = boton(navegacion, "Siguiente  ›",
-                          lambda: self._cambiar_pagina(tab, 1), "secondary")
-        meter(pagina, navegacion)
-
-        self._grid_ctx = {
-            "tab": tab, "flow": flow, "contador": contador, "vacio": vacio,
-            "anterior": anterior, "siguiente": siguiente, "pagina": pagina_txt,
-        }
-        self._render_grid(tab)
-
-    def _fila_chips(self, pagina, tab, filtro):
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-        scroll.set_overlay_scrolling(True)
-        scroll.set_size_request(-1, 42)
-        fila = caja(False, 7)
-        scroll.add(fila)
-
-        def chip(texto, valor, activo):
-            clase = "chip active" if activo else "chip"
-            return boton(fila, texto, lambda: self._set_filtro(tab, "cat", valor), clase,
-                         recortar=False)
-
-        chip("Todas", "all", filtro["cat"] == "all")
-        chip("Mi lista", "fav", filtro["cat"] == "fav")
-        categorias = self._top_categorias(tab)
-        for nombre, cid in categorias:
-            chip(nombre, cid, filtro["cat"] == cid)
-        todas = self.groups.get(TABS[tab][0], {})
-        restantes = [(limpiar_categoria(nombre), cid) for cid, nombre in todas.items()
-                     if cid not in {c[1] for c in categorias}]
-        if restantes:
-            activo_nombre = next((limpiar_categoria(n) for c, n in todas.items()
-                                  if c == filtro["cat"] and c not in {x[1] for x in categorias}),
-                                 None)
-            menu_opciones(fila, activo_nombre or "Más", sorted(restantes),
-                          lambda valor: self._set_filtro(tab, "cat", valor),
-                          clase="chip", icono_nombre="pan-down-symbolic",
-                          activo=filtro["cat"])
-        meter(pagina, scroll)
-
-    def _top_categorias(self, tab):
-        kind = TABS[tab][0]
-        conteo = {}
-        for row in self.rows.get(kind, []):
-            cid = row.get("category_id")
-            if cid is None:
-                continue
-            conteo[str(cid)] = conteo.get(str(cid), 0) + 1
-        nombres = self.groups.get(kind, {})
-        ordenadas = sorted(conteo.items(), key=lambda x: (-x[1], nombres.get(x[0], "")))
-        return [(limpiar_categoria(nombres.get(cid, cid)), cid) for cid, _n in ordenadas[:7]]
+    def _aplicar_filtro(self, tab, valor=0, indice=0):
+        tipo, filtro = TABS[tab][0], self.filtros[tab]
+        filas = self.catalogo.filtrar(tipo, filtro["cat"], filtro["order"])
+        nombre = self.groups.get(tipo, {}).get(filtro["cat"])
+        self._cine_nombre.set_text(limpiar_categoria(nombre) if nombre else
+                                   "Todas las películas" if tipo == "movie" else "Todas las series")
+        self._cine_total.set_text(f"{len(filas):,}")
+        for hijo in self._cine_orden.get_children():
+            hijo.destroy()
+        menu_opciones(self._cine_orden, ORDENES[filtro["order"]],
+                      [(texto, i) for i, texto in enumerate(ORDENES)],
+                      lambda v: self._set_filtro(tab, "order", v), clase="ghost",
+                      activo=filtro["order"], tooltip="Ordenar")
+        self._cine_orden.show_all()
+        self._rejilla.poner(filas, valor, indice)
 
     def _set_filtro(self, tab, campo, valor):
-        filtro = self.filtros.setdefault(tab, {"cat": "all", "order": 0, "page": 0})
-        filtro[campo] = valor
-        filtro["page"] = 0
-        self._animar_pagina = False  # cambiar un filtro no es cambiar de vista
-        self.library(tab)
+        self._anotar_lugar()
+        self.filtros[tab][campo] = valor
+        self.escenario.preparar("fundido")
+        if campo == "cat":
+            self._riel.elegir(valor)
+        self._aplicar_filtro(tab)
 
-    def _cambiar_pagina(self, tab, delta):
-        filtro = self.filtros.setdefault(tab, {"cat": "all", "order": 0, "page": 0})
-        filtro["page"] = max(0, filtro["page"] + delta)
-        self._render_grid(tab)
-
-    def _filtrar(self, tab):
-        kind = TABS[tab][0]
-        filtro = self.filtros.setdefault(tab, {"cat": "all", "order": 0, "page": 0})
-        categoria = filtro["cat"]
-        filas = []
-        for row in self.rows.get(kind, []):
-            if categoria == "fav":
-                if clave(kind, row) not in self.state["favoritos"]:
-                    continue
-            elif categoria != "all":
-                ids = [str(row.get("category_id"))]
-                ids += [str(x) for x in (row.get("category_ids") or [])]
-                if str(categoria) not in ids:
-                    continue
-            filas.append((kind, row))
-        orden = filtro["order"]
-        if orden == 0:
-            filas.sort(key=lambda x: orden_value(x[1]), reverse=True)
-        elif orden == 1:
-            filas.sort(key=lambda x: normalizar(x[1].get("name")))
-        elif orden == 2:
-            filas.sort(key=lambda x: rating(x[1]), reverse=True)
-        return filas
-
-    def _render_grid(self, tab):
-        ctx = self._grid_ctx
-        if not ctx or ctx.get("tab") != tab:
+    def _llenar_a_medias(self, zona):
+        items = self._continuar()
+        if not items:
+            estado_vacio(zona, "medias", "Aquí queda lo que dejes a medias",
+                         "Cuando salgas de una película o un capítulo, podrás seguir donde ibas.",
+                         "Ver películas", lambda: self.go("Películas"))
             return
-        filtro = self.filtros.setdefault(tab, {"cat": "all", "order": 0, "page": 0})
-        items = self._filtrar(tab)
-        total_paginas = max(1, math.ceil(len(items) / PAGINA))
-        filtro["page"] = max(0, min(filtro["page"], total_paginas - 1))
-        pagina_actual = filtro["page"]
-        inicio = pagina_actual * PAGINA
+        self._en_pagina(zona, [self._pendiente(i) for i in items], 1, 4, 14, 14)
 
-        for hijo in ctx["flow"].get_children():
-            hijo.destroy()
-        for hijo in ctx["vacio"].get_children():
-            hijo.destroy()
+    def _llenar_mi_lista(self, zona):
+        por_clave = {clave(t, r): (t, r) for t in ("movie", "series") for r in self.rows[t]} \
+            if self.state["favoritos"] else {}
+        filas = [por_clave[k] for k in reversed(self.state["favoritos"]) if k in por_clave]
+        if not filas:
+            estado_vacio(zona, "guardado", "Tu lista está vacía",
+                         "Abre una película o serie y elige «Mi lista» para guardarla aquí.",
+                         "Ver películas", lambda: self.go("Películas"))
+            return
+        self._rejilla = self._rejilla_posters()
+        self._rejilla.set_margin_start(e(MARGEN - 6))
+        self._rejilla.set_margin_top(e(8))
+        meter(zona, self._rejilla, True)
+        self._rejilla.poner(filas, *self._lugares.get(("Mi lista", None, None), (0, 0)))
 
-        if items:
-            ctx["flow"].show()
-            ctx["vacio"].hide()
-            for kind, row in items[inicio:inicio + PAGINA]:
-                if kind == "live":
-                    categoria = limpiar_categoria(self.groups.get("live", {}).get(
-                        str(row.get("category_id")), "Canal en vivo"))
-                    tarjeta = TarjetaLive(row, self._reproducir_live,
-                                          con_epg=False, subtitulo=categoria)
-                    ctx["flow"].add(tarjeta)
-                else:
-                    ctx["flow"].add(TarjetaPoster(kind, row, self._abrir_tarjeta))
-            ctx["contador"].set_text(
-                f"{len(items):,} resultados  ·  Página {pagina_actual + 1} de {total_paginas}")
-        else:
-            ctx["flow"].hide()
-            ctx["vacio"].show()
-            if filtro["cat"] == "fav":
-                estado_vacio(ctx["vacio"], "starred-symbolic", "Tu lista está vacía",
-                             "Añade películas o series con «Mi lista» y aparecerán aquí.",
-                             "Ver todo el catálogo",
-                             lambda: self._set_filtro(tab, "cat", "all"))
-            else:
-                estado_vacio(ctx["vacio"], "system-search-symbolic", "Sin resultados",
-                             "No hay títulos en esta categoría. Prueba con otra o vuelve a todo el catálogo.",
-                             "Ver todo el catálogo",
-                             lambda: self._set_filtro(tab, "cat", "all"))
-            ctx["contador"].set_text("0 resultados")
-        ctx["anterior"].set_sensitive(pagina_actual > 0)
-        ctx["siguiente"].set_sensitive(pagina_actual + 1 < total_paginas)
-        ctx["pagina"].set_text(f"{pagina_actual + 1} / {total_paginas}")
-        self.show_all()
-        if self._scroll:
-            self._scroll.get_vadjustment().set_value(0)
+    @staticmethod
+    def _en_pagina(zona, widgets, minimo, maximo, fila, columna):
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_can_focus(False)
+        flow = rejilla(minimo, maximo, fila, columna)
+        for poner in (flow.set_margin_start, flow.set_margin_end, flow.set_margin_bottom):
+            poner(e(MARGEN))
+        flow.set_margin_top(e(20))
+        for widget in widgets:
+            en_rejilla(flow, widget)
+        scroll.add(flow)
+        sin_autodesplazar(scroll)
+        scroll.suave = Desplazamiento(scroll)
+        meter(zona, scroll, True)
 
-    def _abrir_tarjeta(self, kind, row):
+    def _abrir_tarjeta(self, kind, row, cartel=None):
         if kind == "live":
             self._envivo_ver(row)
         else:
-            self.detail(kind, row)
+            self.detail(kind, row, cartel)
 
-    def _reproducir_live(self, _kind, row):
-        self._envivo_ver(row)
+    # ------------------------------------------------------------------ volver a donde ibas
+    def _anotar_lugar(self):
+        """Guarda por dónde iba la lista de esta pantalla."""
+        vista, lista = self._vista, self._rejilla
+        if self._en_reproductor or self._detalle_actual:
+            return
+        if vista == "Inicio" and self._scroll is not None:
+            self._lugares["Inicio"] = self._scroll.get_vadjustment().get_value()
+        elif vista in SECCIONES and lista is not None and lista.datos and lista.get_mapped():
+            filtro = self.filtros.get(vista) or {}
+            self._lugares[(vista, filtro.get("cat"), filtro.get("order"))] = (
+                lista.get_vadjustment().get_value(), lista.indice)
+
+    def _volver_a_su_lugar(self, tab):
+        valor = self._lugares.pop(tab, 0)
+        if not valor or self._scroll is None:
+            return
+        scroll = self._scroll
+
+        def poner(*_):
+            adj = scroll.get_vadjustment()
+            if adj.get_upper() > adj.get_page_size():
+                scroll.disconnect(ident)
+                scroll.suave.ir(valor, suave=False)
+
+        ident = scroll.connect_after("size-allocate", poner)
 
     # ------------------------------------------------------------------ búsqueda
     def results(self, consulta):
         consulta = str(consulta or "").strip()
-        if self.tab_actual == "Buscar":
-            self._animar_pagina = False  # al teclear no se repite el fundido
+        nueva = (self._vista != "Buscar" or self._detalle_actual or self._en_reproductor
+                 or self._zona_busqueda is None)
         self.tab_actual = "Buscar"
         self._actualizar_nav("Buscar")
-        pagina = self._pagina()
-        etiqueta(pagina, f"Resultados para «{consulta}»", "title")
-        if not consulta:
+        self._consulta = consulta
+        if nueva:
+            pagina = self._pagina(f"«{consulta}»", "Buscando…", margen=0)
+            self._zona_busqueda = pagina
             self.show_all()
+        self._banda_titulo.set_text(f"«{consulta}»")
+        if not self.catalogo_cargado:
+            if self.catalogo_error:
+                self._mostrar_resultados(consulta, None)
+            else:
+                self._asegurar_catalogo(lambda: self.tab_actual == "Buscar"
+                                        and self.results(self._consulta))
             return
-        if self.catalogo_error:
+        catalogo, ticket = self.catalogo, self.ticket
+
+        def trabajo():
+            hallados = catalogo.buscar(consulta)
+            GLib.idle_add(lambda: ticket == self.ticket and consulta == self._consulta
+                          and self._mostrar_resultados(consulta, hallados) and False)
+
+        Thread(target=trabajo, daemon=True).start()
+
+    def _mostrar_resultados(self, consulta, hallados):
+        pagina = self._zona_busqueda
+        for hijo in pagina.get_children():
+            hijo.destroy()
+        if hallados is None:
+            self._banda_sub.set_text("")
             estado_error(pagina, "No pudimos buscar", self.catalogo_error,
                          reintentar=self._recargar_catalogo)
-            self.show_all()
+            pagina.show_all()
             return
-        if not self.catalogo_cargado:
-            etiqueta(pagina, "Buscando en todo el catálogo…", "muted")
-            estado_cargando(pagina, "Preparando el catálogo…")
-            self._asegurar_catalogo()
-            self.show_all()
-            return
-
-        grupos = {kind: [r for r in rows if coincide(consulta, r.get("name"))]
-                  for kind, rows in self.rows.items()}
-        total = sum(len(v) for v in grupos.values())
-        if total:
-            etiqueta(pagina, f"{total:,} coincidencias en TV en vivo, películas y series", "muted")
-        else:
-            estado_vacio(
-                pagina, "system-search-symbolic", "Sin resultados",
-                f"No encontramos «{consulta}». Prueba con otro título o revisa la ortografía.",
-                "Limpiar búsqueda", self._limpiar_busqueda, "edit-clear-symbolic",
-            )
-            self.show_all()
-            return
-
-        for kind, titulo, limite in (("movie", "Películas", 18),
-                                     ("series", "Series", 18),
-                                     ("live", "TV en vivo", 12)):
-            filas = grupos.get(kind) or []
+        total = sum(len(v) for v in hallados.values())
+        self._banda_sub.set_text(cuantos(total, "resultado", "resultados"))
+        if not total:
+            estado_vacio(pagina, "buscar", "No hay resultados",
+                         f"No encontramos «{consulta}». Prueba con menos palabras o revisa "
+                         "cómo está escrito.", "Borrar búsqueda", self._limpiar_busqueda)
+        for tipo, titulo in (("live", "Canales"), ("movie", "Películas"), ("series", "Series")):
+            filas = hallados[tipo][:40]
             if not filas:
                 continue
-            cabecera = caja(False, 10)
-            etiqueta(cabecera, titulo, "section")
-            etiqueta(cabecera, f"{len(filas):,}", "dim")
-            meter(pagina, cabecera)
-            if kind == "live":
-                flow = rejilla(3, 4, 12, 12)
-                for row in filas[:limite]:
-                    tarjeta = TarjetaLive(row, self._reproducir_live)
-                    flow.add(tarjeta)
-                    self._cargar_epg(tarjeta)
-            else:
-                flow = rejilla(4, 7)
-                for row in filas[:limite]:
-                    flow.add(TarjetaPoster(kind, row, self._abrir_tarjeta))
-            meter(pagina, flow)
-            if len(filas) > limite:
-                etiqueta(pagina, f"Mostrando {limite} de {len(filas):,}. Afina la búsqueda "
-                                "con más palabras.", "tiny")
-        self.show_all()
+            if tipo == "live":
+                self._tira_canales(pagina, filas, titulo, lista=filas)
+                continue
+            tira = meter(pagina, Tira(f"{titulo}  ·  {len(hallados[tipo]):,}", MARGEN, gap=4))
+            tira.fila.set_margin_start(e(MARGEN - 7))
+            tira.llenar(filas, self._tarjeta(tipo))
+        self._scroll.suave.ir(0, suave=False)
+        pagina.show_all()
+
+    def _volver_a_resultados(self, consulta):
+        self._poner_busqueda(consulta)
+        self.results(consulta)
 
     # ------------------------------------------------------------------ utilidades
-    def find(self, kind, nombre):
-        objetivo = normalizar(nombre)
-        return next((r for r in self.rows.get(kind, [])
-                     if normalizar(r.get("name")) == objetivo), None)
-
     def _fila_por_clave(self, kind, row):
-        if kind == "movie":
-            ident = row.get("stream_id") or row.get("id")
-            return next((r for r in self.rows.get("movie", [])
-                         if str(r.get("stream_id")) == str(ident)), None)
-        if kind == "series":
-            ident = row.get("series_id") or row.get("id")
-            return next((r for r in self.rows.get("series", [])
-                         if str(r.get("series_id")) == str(ident)), None)
         if kind == "episode":
             return self._serie_de_fila(row)
-        return None
+        campo = "series_id" if kind == "series" else "stream_id"
+        ident = str(row.get(campo) or row.get("id"))
+        return next((r for r in self.rows.get(kind, []) if str(r.get(campo)) == ident), None)
 
     def _serie_de_fila(self, row):
         ident = row.get("series_id")
@@ -634,7 +502,39 @@ class VistasMixin:
                           if str(r.get("series_id")) == str(ident)), None)
             if serie:
                 return serie
-        nombre = row.get("series_name")
-        if nombre:
-            return self.find("series", nombre)
-        return None
+        nombre = normalizar(row.get("series_name"))
+        return next((r for r in self.rows.get("series", [])
+                     if nombre and normalizar(r.get("name")) == nombre), None)
+
+    def _cargar_epg(self, tarjeta):
+        """Pide qué pasa ahora en ese canal; tarjeta.row dice de cuál se trata."""
+        from servicio import programa_actual
+        row = tarjeta.row
+        canal = row.get("stream_id")
+        guardado = self.epg_cache.get(canal)
+        if guardado and guardado[0] > time.time():
+            tarjeta.mostrar_epg(guardado[1], guardado[2])
+            return
+        api = self.api
+
+        def aplicar(actual, siguiente, bien):
+            # La tarjeta pudo reutilizarse para otro canal mientras llegaba la guía.
+            if tarjeta.row is row and tarjeta.get_parent() is not None:
+                if bien:
+                    tarjeta.mostrar_epg(actual, siguiente)
+                else:
+                    tarjeta.mostrar_error()
+            return False
+
+        def trabajo():
+            try:
+                datos = api.pedir("get_short_epg", stream_id=canal, limit=6)
+            except Exception:  # noqa: BLE001
+                self.epg_cache[canal] = (time.time() + 300, None, None)
+                GLib.idle_add(aplicar, None, None, False)
+                return
+            actual, siguiente = programa_actual((datos or {}).get("epg_listings") or [])
+            self.epg_cache[canal] = (time.time() + 600, actual, siguiente)
+            GLib.idle_add(aplicar, actual, siguiente, True)
+
+        self.epg_pool.submit(trabajo)

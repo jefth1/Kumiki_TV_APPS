@@ -1,100 +1,105 @@
-"""Vista de cuenta: acceso, sesión y estado del proveedor."""
+"""Acceso y cuenta: entrar, ver cuánto queda del servicio y los ajustes de la app."""
 from datetime import datetime
 
 from gi.repository import Gtk
 
-from servicio import resumen
-from componentes import (caja, meter, etiqueta, boton, boton_icono, icono,
-                         separador, campo, check, avatar, eyebrow)
-from comun import ROOT, VERSION, APP
+from armazon import FondoCompleto
+from componentes import (actualizar_boton, boton, caja, campo, check, clases, entera, etiqueta,
+                         meter, separador)
+from comun import VERSION
+from medidas import e
+
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+         "octubre", "noviembre", "diciembre")
+ESTADOS = {"active": "Activa", "1": "Activa", "trial": "De prueba", "expired": "Vencida",
+           "disabled": "Desactivada", "banned": "Bloqueada"}
+
+
+def fecha(marca, con_hora=False):
+    try:
+        momento = datetime.fromtimestamp(int(marca)).astimezone()
+        if int(marca) <= 0:
+            return None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    texto = f"{momento.day} de {MESES[momento.month - 1]} de {momento.year}"
+    return f"{texto}, {momento:%H:%M}" if con_hora else texto
+
+
+def vigencia(info):
+    """(número grande, título, detalle, tono) de lo que le queda a la cuenta."""
+    vence = fecha(info.get("exp_date"))
+    if vence is None:
+        return "", "Sin fecha de vencimiento", "Tu cuenta no indica cuándo vence.", "lila"
+    final = datetime.fromtimestamp(int(info["exp_date"])).astimezone()
+    hoy = datetime.now().astimezone()
+    dias = (final.date() - hoy.date()).days
+    if final <= hoy:
+        return ("", "Tu cuenta ya venció",
+                f"Venció el {vence}. Escribe a quien te la activó para renovarla.", "error-text")
+    tono = "warning-text" if dias <= 5 else "lila"
+    if dias <= 0:
+        return "", "Vence hoy", "Escribe a quien te la activó para renovarla.", tono
+    return str(dias), "día restante" if dias == 1 else "días restantes", f"Hasta el {vence}", tono
 
 
 class CuentaMixin:
     def account(self, error=None):
         self.tab_actual = "Mi cuenta"
         self._actualizar_nav("Mi cuenta")
-        if not self.api:
-            self._vista_login(error)
-            return
-        self._vista_cuenta()
+        if self.api:
+            self._vista_cuenta()
+        else:
+            self._vista_acceso(error)
 
     # ------------------------------------------------------------------ acceso
-    def _vista_login(self, error=None):
-        pagina = self._pagina_sin_scroll()
-        centro = caja(True, 0)
-        centro.set_halign(Gtk.Align.CENTER)
-        centro.set_valign(Gtk.Align.CENTER)
-        meter(pagina, centro, True)
+    def _vista_acceso(self, error=None):
+        if self._bienvenida and self._bienvenida["fase"] != "fin":
+            self._cambio = "telon"
+        raiz = self._pagina_sin_scroll()
+        self.escenario.fondo = FondoCompleto(self)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        panel = clases(caja(True, 8), "acceso")
+        panel.set_size_request(e(456), -1)
+        panel.set_halign(Gtk.Align.START)
+        panel.set_valign(Gtk.Align.CENTER)
+        panel.set_margin_start(e(72))
+        panel.set_margin_top(e(16))
+        panel.set_margin_bottom(e(24))
 
-        panel = caja(True, 12, "panel")
-        panel.set_size_request(460, -1)
-        panel.set_margin_top(24)
-        panel.set_margin_bottom(24)
-
-        cabecera = caja(False, 12)
-        marca = caja(False, 0, "avatar")
-        marca.set_size_request(44, 44)
-        marca.pack_start(icono("tv-symbolic", 20), True, True, 0)
-        meter(cabecera, marca)
-        textos = caja(True, 2)
-        etiqueta(textos, APP, "section")
-        etiqueta(textos, "Tu televisión, ordenada.", "dim")
-        meter(cabecera, textos, True)
-        meter(panel, cabecera)
-
-        etiqueta(panel, "Accede con tu cuenta Xtream", "title-sm")
-        etiqueta(panel,
-                "Usa la dirección HTTPS, el usuario y la contraseña que te dio "
-                "tu proveedor. La sesión se guarda cifrada en el llavero del sistema.",
-                "muted", wrap=True, max_chars=58)
-
-        self._login_error = etiqueta(panel, "", "error-text", wrap=True,
-                                     max_chars=58)
-        self._login_error.set_no_show_all(True)
-        self._login_error.hide()
-        if error:
-            self._login_error.set_text(str(error))
-            self._login_error.show()
-
-        etiqueta(panel, "Servidor", "field-label")
-        self._campo_servidor = campo(panel, "https://servidor:puerto",
-                                     icono_nombre="network-server-symbolic",
+        etiqueta(panel, "Entra a kumikiTV", "titulo-panel")
+        etiqueta(panel, "Escribe los datos que te dieron al activar tu cuenta.", "muted", wrap=True,
+                 max_chars=40).set_margin_bottom(e(10))
+        self._campo_servidor = campo(panel, "Servidor", "https://servidor:puerto",
                                      proposito=Gtk.InputPurpose.URL)
-        etiqueta(panel, "Usuario", "field-label")
-        self._campo_usuario = campo(panel, "Tu usuario",
-                                    icono_nombre="avatar-default-symbolic")
-        etiqueta(panel, "Contraseña", "field-label")
-        self._campo_clave = campo(panel, "Tu contraseña", password=True,
-                                  icono_nombre="dialog-password-symbolic",
+        self._campo_usuario = campo(panel, "Usuario")
+        self._campo_clave = campo(panel, "Contraseña", password=True,
                                   proposito=Gtk.InputPurpose.PASSWORD)
-        self._campo_clave.connect("activate", lambda _e: self._login_enviar())
+        for widget in (self._campo_servidor, self._campo_usuario):
+            widget.set_margin_bottom(e(6))
+        self._campo_servidor.connect("activate", lambda _w: self._campo_usuario.grab_focus())
+        self._campo_usuario.connect("activate", lambda _w: self._campo_clave.grab_focus())
+        self._campo_clave.connect("activate", lambda _w: self._login_enviar())
+        self._recordar = check(panel, "Recordar mi cuenta en esta computadora", True)
+        self._recordar.set_margin_top(e(10))
 
-        self._recordar = check(panel, "Recordar la sesión en este equipo", True)
-
-        acciones = caja(False, 8)
-        self._login_spinner = Gtk.Spinner()
-        self._login_spinner.set_size_request(18, 18)
-        # Oculto de verdad hasta que se conecta: si no, desplaza el botón.
-        self._login_spinner.set_no_show_all(True)
-        self._login_spinner.hide()
-        meter(acciones, self._login_spinner)
-        self._login_boton = boton(acciones, "Conectar", self._login_enviar,
-                                  "primary", icono_nombre="go-next-symbolic",
-                                  ancho=140)
-        meter(panel, acciones)
-
-        pie = caja(False, 8)
+        self._login_error = etiqueta(panel, "", "error-text", wrap=True, max_chars=44)
+        self._login_error.set_no_show_all(True)
+        self._login_error.set_margin_top(e(6))
+        self._login_boton = boton(panel, "Entrar", self._login_enviar, "primary grande",
+                                  recortar=False)
+        self._login_boton.set_margin_top(e(12))
         if self._hypnotix_disponible():
-            boton(pie, "Importar desde Hypnotix", self._login_hypnotix,
-                  "ghost", icono_nombre="document-open-symbolic")
-        meter(panel, pie)
-        etiqueta(panel, f"Tus credenciales nunca se envían a {APP}: solo se "
-                        "usan para hablar con tu proveedor.", "tiny", wrap=True,
-                max_chars=58)
-        meter(centro, panel)
+            boton(panel, "Usar mi cuenta de Hypnotix", self._login_hypnotix, "ghost")
+        scroll.add(panel)
+        meter(raiz, scroll, True)
+        if error:
+            self._mostrar_error_login(error)
         self.show_all()
 
-    def _hypnotix_disponible(self):
+    @staticmethod
+    def _hypnotix_disponible():
         try:
             from gi.repository import Gio
             origen = Gio.SettingsSchemaSource.get_default()
@@ -105,14 +110,16 @@ class CuentaMixin:
     def _login_enviar(self):
         if self._conectando:
             return
-        servidor = self._campo_servidor.get_text().strip()
-        usuario = self._campo_usuario.get_text().strip()
-        clave_acceso = self._campo_clave.get_text()
-        if not servidor or not usuario or not clave_acceso:
-            self._mostrar_error_login(
-                "Completa la dirección del servidor, el usuario y la contraseña.")
-            return
-        self._conectar(servidor, usuario, clave_acceso,
+        campos = ((self._campo_servidor, "la dirección del servidor"),
+                  (self._campo_usuario, "tu usuario"), (self._campo_clave, "tu contraseña"))
+        for widget, nombre in campos:
+            if not widget.get_text().strip():
+                self._mostrar_error_login(f"Escribe {nombre}.")
+                widget.grab_focus()
+                return
+        self._login_error.hide()
+        self._conectar(self._campo_servidor.get_text().strip(),
+                       self._campo_usuario.get_text().strip(), self._campo_clave.get_text(),
                        recordar=self._recordar.get_active())
 
     def _login_hypnotix(self):
@@ -120,209 +127,144 @@ class CuentaMixin:
             return
         from servicio import cuenta_hypnotix
         self._cargando_login(True)
-        self._login_error.hide()
-
-        def trabajo():
-            return cuenta_hypnotix()
-
-        def listo(credenciales):
-            self._conectar(*credenciales, recordar=self._recordar.get_active())
-
-        def fallo(mensaje):
-            self._cargando_login(False)
-            self._mostrar_error_login(mensaje)
-
-        self._hilo(trabajo, listo, fallo)
+        self._hilo(cuenta_hypnotix,
+                   lambda c: self._conectar(*c, recordar=self._recordar.get_active()),
+                   self._mostrar_error_login)
 
     def _cargando_login(self, activo):
-        if not getattr(self, "_login_boton", None):
-            return
-        self._login_boton.set_sensitive(not activo)
-        if activo:
-            self._login_spinner.show()
-            self._login_spinner.start()
-            self._login_boton.set_label("Conectando…")
-        else:
-            self._login_spinner.stop()
-            self._login_spinner.hide()
-            self._login_boton.set_label("Conectar")
+        for widget in (self._login_boton, self._campo_servidor, self._campo_usuario,
+                       self._campo_clave):
+            widget.set_sensitive(not activo)
+        actualizar_boton(self._login_boton, "Entrando…" if activo else "Entrar")
 
     def _mostrar_error_login(self, mensaje):
         self._cargando_login(False)
-        if getattr(self, "_login_error", None):
-            self._login_error.set_text(str(mensaje))
-            self._login_error.show()
-            self.show_all()
+        self._login_error.set_text(str(mensaje))
+        self._login_error.show()
 
-    # ------------------------------------------------------------------ sesión
+    # ------------------------------------------------------------------ cuenta
     def _vista_cuenta(self):
-        pagina = self._pagina()
         info = self.info or {}
-        usuario = self.api.usuario
-        estado = str(info.get("status") or "").lower()
-        activa = estado in ("active", "trial", "1")
-
-        cabecera = caja(False, 16)
-        avatar_widget = avatar(usuario, 58)
-        meter(cabecera, avatar_widget)
-        textos = caja(True, 3)
-        etiqueta(textos, usuario, "title")
-        # El estado ya lo dice la pastilla: aquí solo vencimiento y plazo.
-        partes = [p.strip() for p in resumen(info).split("·")]
-        etiqueta(textos, "   ·   ".join(partes[1:]) or partes[0], "muted")
-        meter(cabecera, textos, True)
-        pastilla = etiqueta(cabecera, "Cuenta activa" if activa else "Revisa tu cuenta",
-                            "pill live" if activa else "pill warn")
-        pastilla.set_valign(Gtk.Align.CENTER)
-        meter(pagina, cabecera)
-
-        # Cifras del catálogo
-        cifras = caja(False, 12)
-        cifras.set_homogeneous(True)
-        total = lambda kind: len(self.rows.get(kind) or [])
-        self._tarjeta_cifra(cifras, "Canales", f"{total('live'):,}",
-                            "tv-symbolic")
-        self._tarjeta_cifra(cifras, "Películas", f"{total('movie'):,}",
-                            "video-x-generic-symbolic")
-        self._tarjeta_cifra(cifras, "Series", f"{total('series'):,}",
-                            "view-list-symbolic")
-        self._tarjeta_cifra(cifras, "Mi lista",
-                            f"{len(self.state.get('favoritos') or []):,}",
-                            "starred-symbolic")
-        self._tarjeta_cifra(cifras, "En curso",
-                            f"{len(self.state.get('progreso') or {}):,}",
-                            "media-playback-start-symbolic")
-        meter(pagina, cifras)
-
-        columnas = caja(False, 14)
-        columnas.set_homogeneous(True)
-
-        sesion = caja(True, 10, "panel")
-        etiqueta(sesion, "Conexión con el proveedor", "section")
-        self._fila_dato(sesion, "Servidor", self.api.host)
-        self._fila_dato(sesion, "Usuario", usuario)
-        maximo = info.get("max_connections")
-        if maximo:
-            self._fila_dato(sesion, "Pantallas en uso",
-                            f"{info.get('active_cons', '0')} de {maximo}")
-        acciones = caja(False, 8)
-        boton(acciones, "Actualizar cuenta", self._actualizar_cuenta, "primary",
-              icono_nombre="view-refresh-symbolic")
-        boton(acciones, "Actualizar catálogo", self._recargar_catalogo, "secondary",
-              icono_nombre="folder-download-symbolic")
-        meter(sesion, acciones)
-        meter(columnas, sesion, True)
-
-        datos = caja(True, 10, "panel")
-        etiqueta(datos, "Tus datos en este equipo", "section")
-        etiqueta(datos, "El catálogo se guarda en caché durante 6 horas para "
-                       "abrir la app al instante. El progreso y Mi lista viven "
-                       "solo en este equipo.", "muted", wrap=True, max_chars=52)
-        self._fila_dato(datos, "En Mi lista", f"{len(self.state.get('favoritos') or []):,} títulos")
-        self._fila_dato(datos, "Con progreso", f"{len(self.state.get('progreso') or {}):,} títulos")
-        self._fila_dato(datos, "Volumen", f"{self.state.get('volumen', 100)} %")
-        acciones2 = caja(False, 8)
-        boton(acciones2, "Cerrar sesión", self._cerrar_sesion, "secondary",
-              icono_nombre="system-log-out-symbolic")
-        boton(acciones2, "Borrar progreso", self._borrar_progreso, "ghost destructive")
-        meter(datos, acciones2)
-        meter(columnas, datos, True)
+        pagina = self._pagina("Tu cuenta", self.api.usuario)
+        columnas = Gtk.Grid(column_spacing=e(18), row_spacing=e(18), column_homogeneous=True)
         meter(pagina, columnas)
 
-        acerca = caja(False, 10, "panel-dark")
-        etiqueta(acerca, APP, "section-sm")
-        etiqueta(acerca, f"Versión {VERSION}", "dim")
-        meter(acerca, caja(False, 0), True)
-        boton(acerca, "Buscar actualizaciones", lambda: self._buscar_version(a_mano=True),
-              "ghost", icono_nombre="view-refresh-symbolic")
-        boton(acerca, "Atajos de teclado", self._mostrar_atajos, "ghost",
-              icono_nombre="input-keyboard-symbolic", tooltip="También con la tecla ?")
-        meter(pagina, acerca)
+        # Lo que más importa: cuánto queda.
+        vence = clases(caja(False, 22), "panel vigencia")
+        numero, titulo, detalle, tono = vigencia(info)
+        if numero:
+            entera(etiqueta(vence, numero, f"dias {tono}"))
+        textos = caja(True, 4)
+        textos.set_valign(Gtk.Align.CENTER)
+        etiqueta(textos, titulo, "seccion" if numero else f"seccion {tono}")
+        etiqueta(textos, detalle, "muted", wrap=True, max_chars=44)
+        meter(vence, textos, True)
+        estado = str(info.get("status") or "").lower()
+        nombre = ESTADOS.get(estado, "")
+        if nombre:
+            pastilla = entera(etiqueta(vence, nombre, "activa-pastilla"
+                                       if nombre in ("Activa", "De prueba") else "aviso-pastilla"))
+            pastilla.set_valign(Gtk.Align.CENTER)
+        columnas.attach(vence, 0, 0, 2, 1)
+
+        servicio = self._panel("Servicio")
+        maximo = info.get("max_connections")
+        if maximo and str(maximo) != "0":
+            self._dato(servicio, "Pantallas al mismo tiempo",
+                       f"{info.get('active_cons') or 0} de {maximo} en uso")
+        con_hora = fecha(info.get("exp_date"), con_hora=True)
+        if con_hora:
+            self._dato(servicio, "Vencimiento", con_hora)
+        creada = fecha(info.get("created_at"))
+        if creada:
+            self._dato(servicio, "Cuenta activada", creada)
+        self._dato(servicio, "Servidor", self.api.host)
+        for tipo, texto in (("live", "Canales"), ("movie", "Películas"), ("series", "Series")):
+            self._dato(servicio, texto, f"{len(self.rows.get(tipo) or []):,}")
+        acciones = caja(False, 10)
+        acciones.set_margin_top(e(16))
+        boton(acciones, "Actualizar cuenta", self._actualizar_cuenta, "tonal",
+              icono_nombre="reiniciar", recortar=False)
+        boton(acciones, "Actualizar catálogo", self._recargar_catalogo, "tonal",
+              icono_nombre="cine", recortar=False)
+        meter(servicio, acciones)
+        columnas.attach(servicio, 0, 1, 1, 1)
+
+        app = self._panel("Aplicación")
+        self._dato(app, "Versión", VERSION)
+        self._dato(app, "En Mi lista", f"{sum(not k.startswith('live:') for k in self.state['favoritos']):,}")
+        self._dato(app, "A medias", f"{len(self._continuar()):,}")
+        self._dato(app, "Volumen", f"{self.state.get('volumen', 100)} %")
+        for texto, dibujo, accion, clase in (
+                ("Buscar actualizaciones", "reiniciar", lambda: self._buscar_version(a_mano=True), ""),
+                ("Atajos del teclado", "teclado", self._mostrar_atajos, ""),
+                ("Borrar lo que está a medias", "quitar", self._borrar_progreso, ""),
+                ("Cerrar sesión", "salir", self._cerrar_sesion, "peligro")):
+            b = boton(app, texto, accion, f"ghost opcion {clase}", icono_nombre=dibujo,
+                      recortar=False)
+            b.get_child().set_halign(Gtk.Align.START)
+        columnas.attach(app, 1, 1, 1, 1)
         self.show_all()
 
-    def _tarjeta_cifra(self, padre, nombre, valor, icono_nombre):
-        tarjeta = caja(True, 6, "inset")
-        fila = caja(False, 8)
-        imagen = icono(icono_nombre, 15)
-        imagen.get_style_context().add_class("dim")
-        meter(fila, imagen)
-        etiqueta(fila, nombre, "account-row-label")
-        meter(tarjeta, fila)
-        etiqueta(tarjeta, valor, "title-sm")
-        meter(padre, tarjeta, True)
-        return tarjeta
+    @staticmethod
+    def _panel(titulo):
+        panel = clases(caja(True, 0), "panel")
+        etiqueta(panel, titulo, "nombre lila").set_margin_bottom(e(8))
+        return panel
 
-    def _fila_dato(self, padre, nombre, valor):
-        fila = caja(False, 12)
-        etiqueta(fila, nombre, "account-row-label")
-        meter(fila, caja(False, 0), True)
-        widget = etiqueta(fila, str(valor), "account-row-value", xalign=1,
-                          wrap=True, lineas=2)
-        widget.set_justify(Gtk.Justification.RIGHT)
+    @staticmethod
+    def _dato(padre, nombre, valor):
+        fila = caja(False, 16)
+        fila.set_size_request(-1, e(42))
+        etiqueta(fila, nombre, "muted")
+        meter(fila, caja(), True)
+        dato = etiqueta(fila, valor, "cuerpo", xalign=1)
+        dato.set_selectable(False)
         meter(padre, fila)
-        return widget
+        separador(padre)
 
     def _actualizar_cuenta(self):
-        if not self.api:
-            return
-        self._notificar("Actualizando cuenta…", "info")
+        self._notificar("Actualizando tu cuenta…")
 
         def listo(info):
             self.info = info
             self._notificar("Cuenta actualizada", "check")
-            self.account()
+            self._refrescar_vista()
 
-        self._hilo(self.api.cuenta, listo,
-                   lambda mensaje: self._notificar(mensaje, "error"))
+        self._hilo(self.api.cuenta, listo, lambda mensaje: self._notificar(mensaje, "error"))
+
+    def _preguntar(self, titulo, texto, accion):
+        dialogo = Gtk.MessageDialog(transient_for=self, modal=True, text=titulo, secondary_text=texto)
+        dialogo.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        clases(dialogo.add_button(accion, Gtk.ResponseType.OK), "peligro")
+        dialogo.set_default_response(Gtk.ResponseType.CANCEL)
+        si = dialogo.run() == Gtk.ResponseType.OK
+        dialogo.destroy()
+        return si
 
     def _cerrar_sesion(self):
-        dialogo = Gtk.MessageDialog(
-            transient_for=self, modal=True, text="¿Cerrar sesión?",
-            secondary_text="Se olvidarán las credenciales guardadas. Tu lista y "
-                           "tu progreso se conservan.",
-        )
-        dialogo.add_button("Cancelar", Gtk.ResponseType.CANCEL)
-        dialogo.add_button("Cerrar sesión", Gtk.ResponseType.OK)
-        dialogo.get_widget_for_response(Gtk.ResponseType.OK).get_style_context().add_class("danger")
-        respuesta = dialogo.run()
-        dialogo.destroy()
-        if respuesta != Gtk.ResponseType.OK:
+        if not self._preguntar("¿Cerrar sesión?",
+                               "Tendrás que volver a escribir los datos de tu cuenta. Tu lista y lo "
+                               "que tienes a medias se conservan en esta computadora.",
+                               "Cerrar sesión"):
             return
-        self._detener_reproductor(guardar=True)
-        self._en_reproductor = False
-        self._restaurar_ventana()
+        import sesion
+        sesion.borrar()
+        self._cancelar_busqueda()
+        self._poner_busqueda("")
         self.api = None
         self.info = {}
-        self.rows = {}
-        self.groups = {}
-        self.catalogo_cargado = False
-        self.catalogo_error = None
-        self.catalogo_ts = 0
-        self.ticket += 1
-        self.series_cache.clear()
-        self.movie_cache.clear()
-        self._clave_actual = None
-        try:
-            import sesion
-            sesion.borrar()
-        except Exception:  # noqa: BLE001
-            pass
+        self._olvidar_catalogo()
+        self._lugares.clear()
+        self.filtros.clear()
         self._actualizar_chrome()
         self.account()
 
     def _borrar_progreso(self):
-        dialogo = Gtk.MessageDialog(
-            transient_for=self, modal=True, text="¿Borrar el progreso de reproducción?",
-            secondary_text="Mi lista se conserva. Esta acción no se puede deshacer.",
-        )
-        dialogo.add_button("Cancelar", Gtk.ResponseType.CANCEL)
-        dialogo.add_button("Borrar progreso", Gtk.ResponseType.OK)
-        dialogo.get_widget_for_response(Gtk.ResponseType.OK).get_style_context().add_class("danger")
-        respuesta = dialogo.run()
-        dialogo.destroy()
-        if respuesta != Gtk.ResponseType.OK:
-            return
-        self.state["progreso"] = {}
-        self._guardar_estado()
-        self._notificar("Progreso borrado", "check")
-        self.account()
+        if self._preguntar("¿Borrar lo que está a medias?",
+                           "Las películas y capítulos volverán a empezar desde el principio. Mi "
+                           "lista se conserva. No se puede deshacer.", "Borrar"):
+            self.state["progreso"] = {}
+            self._guardar_estado()
+            self._notificar("Listo, ya no hay nada a medias", "check")
+            self._refrescar_vista()
