@@ -1,9 +1,26 @@
-kumikiTV · Escritorio
-Conecta tu cuenta Xtream por HTTPS o importa tu proveedor de Hypnotix en Linux.
-Usa Inicio, TV en vivo, Películas, Series y Mi cuenta para navegar. Para buscar en todo el catálogo pulsa Ctrl K, escribe el título y pulsa Enter.
-TV en vivo: arriba están Mis canales (tus favoritos y los últimos que viste) y abajo la guía por número de canal. Muévete con las flechas y pulsa Enter para ver. F guarda o quita un canal de Mis canales. Escribe un número (por ejemplo 146) para ir directo a ese canal; con Enter lo pones al instante.
-Viendo un canal: ↑ ↓ cambian de canal, Enter abre la lista de canales, Retroceso regresa al canal anterior, + − o la rueda del ratón cambian el volumen y Esc vuelve a la guía.
-En Películas y Series puedes filtrar por categoría o Mi lista y ordenar los resultados. Abre una serie para elegir temporada y episodio.
-Mi cuenta consulta el estado y el vencimiento al proveedor. Los favoritos y el progreso registrado se guardan por cuenta en este equipo.
-El video usa mpv integrado, en Windows y en Linux con X11/XWayland.
-En Windows usa el instalador: ya trae todo lo necesario.
+kumikiTV para PC
+
+ENTRAR
+Escribe el servidor, el usuario y la contraseña que te dieron al activar tu cuenta.
+En Linux también puedes usar la cuenta que ya tengas en Hypnotix.
+
+MOVERTE
+Con el ratón, o solo con el teclado: flechas para ir de una cosa a otra, Enter para abrir y Esc para volver.
+Ctrl K busca en canales, películas y series al mismo tiempo. F11 pone la pantalla completa.
+
+TV EN VIVO
+Escribe el número de un canal para ir directo a él; con Enter lo pones al instante.
+F lo guarda en Mis canales.
+Mientras lo ves: flechas arriba y abajo cambian de canal, Enter abre la lista y Retroceso regresa al canal anterior.
+
+PELÍCULAS Y SERIES
+Elige una categoría a la izquierda y el orden arriba a la derecha.
+En «A medias» está lo que no has terminado y en «Mi lista» lo que guardaste.
+
+AUDIO Y SUBTÍTULOS
+Mientras ves algo, usa los botones Audio y Subtítulos, o las teclas A y S.
+La app recuerda el idioma que elijas y lo usa en lo siguiente que veas, si está disponible.
+
+TU CUENTA
+Muestra los días que te quedan, busca versiones nuevas y enseña todos los atajos (también con la tecla ?).
+Tu lista y lo que tienes a medias se guardan por cuenta en esta computadora.

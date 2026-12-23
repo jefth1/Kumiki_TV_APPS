@@ -690,6 +690,7 @@ class PlayerMixin(ZappingMixin):
         self._fin_texto.set_text(self._player_titulo)
         actualizar_boton(self._fin_repetir, "Ver otra vez")
         self._fin_panel.show_all()
+        self._fin_repetir.grab_focus()
         self._mostrar_controles()
 
     def _mostrar_error_player(self, mensaje):
@@ -697,6 +698,7 @@ class PlayerMixin(ZappingMixin):
         self._fin_texto.set_text(mensaje)
         actualizar_boton(self._fin_repetir, "Reintentar")
         self._fin_panel.show_all()
+        self._fin_repetir.grab_focus()
         self._error_visible = True
         self._mostrar_controles()
 
@@ -831,6 +833,15 @@ class PlayerMixin(ZappingMixin):
     # ------------------------------------------------------------------ teclado
     def _tecla_reproductor(self, evento):
         self._actividad_reproductor()
+        if self._fin_panel.get_visible() and evento.keyval in (
+                Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+            # Terminó o falló: las flechas eligen entre sus botones y Enter los pulsa.
+            self._modo_teclado(True)
+            if evento.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
+                self._fin_panel.child_focus(Gtk.DirectionType.LEFT if evento.keyval == Gdk.KEY_Left
+                                            else Gtk.DirectionType.RIGHT)
+                return True
+            return False
         if self._player_ctx and self._player_ctx.get("kind") == "live":
             manejada = self._tecla_zapping(evento)
             if manejada is not None:

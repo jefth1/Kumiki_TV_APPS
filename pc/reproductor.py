@@ -451,8 +451,6 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
             self._otra_vez(None)
 
     def _otra_vez(self, cambio):
-        foco = self.get_focus()
-        tenia_foco = foco is not None and foco.is_ancestor(self.escenario)
         self._cambio = cambio
         if self._vista == "Buscar":
             self._zona_busqueda = None
@@ -460,8 +458,6 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
         else:
             self._cine = None
             self._abrir_seccion(self._vista)
-        if tenia_foco and self.api:
-            GLib.idle_add(lambda: self._enfocar_contenido() and False)
 
     def _actualizar_nav(self, tab):
         self._nav_box.elegir(SECCIONES.get(tab, tab))

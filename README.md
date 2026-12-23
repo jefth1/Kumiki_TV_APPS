@@ -5,8 +5,8 @@ Las aplicaciones de kumikiTV para ver TV en vivo, películas y series con tu cue
 | Dónde se ve | Carpeta | Estado |
 | --- | --- | --- |
 | Celular Android | [`movil/`](movil/) | **1.1.0** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/latest) |
-| PC con Windows | [`pc/`](pc/) | **0.1.0 beta** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/tag/pc-v0.1.0-beta) |
-| PC con Linux | [`pc/`](pc/) | 0.1.0 beta, desde el código: [cómo usarla](pc/README.md) |
+| PC con Windows | [`pc/`](pc/) | **1.0.0** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/tag/pc-v1.0.0) |
+| PC con Linux | [`pc/`](pc/) | 1.0.0, desde el código: [cómo usarla](pc/README.md) |
 | Tele o caja con Android TV | [`movil/`](movil/) | En pruebas: es la misma app, falta probarla en teles reales |
 | Smart TV Samsung y LG | [`smart-tv/`](smart-tv/) | Por hacer |
 
@@ -15,6 +15,11 @@ Las aplicaciones de kumikiTV para ver TV en vivo, películas y series con tu cue
   <img src="movil/capturas/ficha.png" width="24%" alt="Ficha de una película con calificación y tráiler">
   <img src="movil/capturas/peliculas.png" width="24%" alt="Películas y series">
   <img src="movil/capturas/tv-en-vivo.png" width="24%" alt="TV en vivo">
+</p>
+
+<p>
+  <img src="pc/capturas/inicio.png" width="49%" alt="kumikiTV en la computadora: Inicio">
+  <img src="pc/capturas/ficha.png" width="49%" alt="kumikiTV en la computadora: ficha de una serie">
 </p>
 
 Las capturas usan un catálogo inventado. Las aplicaciones no incluyen canales, películas ni cuentas: se entra con los datos de una cuenta compatible con Xtream Codes.

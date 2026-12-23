@@ -2,23 +2,34 @@
 
 Cliente de escritorio GTK 3 para proveedores IPTV (Xtream Codes), con reproductor integrado basado en mpv.
 
-**Estado: primera versión Beta (v0.1.0-beta)**. Para Windows 10 y 11 de 64 bits hay un instalador; se prueba en cada cambio en Windows Server 2025. En Linux usa GTK 3.24 y X11/XWayland.
+**Versión 1.0.0.** Para Windows 10 y 11 de 64 bits hay un instalador; se prueba en cada cambio en Windows Server 2025. En Linux usa GTK 3.24 y X11/XWayland.
+
+<p>
+  <img src="capturas/inicio.png" width="49%" alt="Inicio con lo que dejaste a medias y tus canales">
+  <img src="capturas/ficha.png" width="49%" alt="Ficha de una serie con sus temporadas">
+  <img src="capturas/peliculas.png" width="49%" alt="Películas por categoría">
+  <img src="capturas/tv-en-vivo.png" width="49%" alt="TV en vivo con la guía de cada canal">
+</p>
+
+Las capturas usan un catálogo inventado.
 
 ## Características
 
 - Conexión a tu cuenta Xtream por HTTPS o importando el proveedor activo de Hypnotix en Linux.
-- Vistas de Inicio (destacados, continuar viendo), TV en vivo, Películas, Series y Mi cuenta.
-- Búsqueda en todo el catálogo (Ctrl K), filtros por categoría o Mi lista, orden y paginación.
-- Fichas de película y serie, con selector de temporada y episodios.
-- Reproductor integrado con mpv, controles propios: pausa, seek, volumen, pistas de audio/subtítulos y pantalla completa.
-- Favoritos y progreso de reproducción guardados por cuenta en tu equipo.
+- Inicio con lo que dejaste a medias, tus canales y las novedades; TV en vivo con guía; películas y series por categoría, a medias y Mi lista.
+- Búsqueda en canales, películas y series a la vez (Ctrl K).
+- Fichas con sinopsis, reparto, tráiler, temporadas, capítulos y títulos parecidos.
+- Reproductor integrado con mpv: pausa, avance, volumen, audio, subtítulos, siguiente capítulo y pantalla completa. Recuerda el idioma de audio y subtítulos que elijas.
+- Todo se puede usar con el ratón o solo con flechas, Enter y Esc.
+- Listas de miles de títulos sin páginas: solo existen las tarjetas que se ven.
+- Mi lista, Mis canales y el progreso guardados por cuenta en tu equipo.
 - Estado y vencimiento de la cuenta consultados al proveedor.
 - Aviso de versión nueva; en Windows se descarga y se instala desde la app.
 - Caché de catálogo en disco y carátulas con descarga acotada.
 
 ## Instalar en Windows
 
-1. Descarga `kumikiTV-…-Windows.exe` de la [versión para PC](https://github.com/jefth1/Kumiki_TV_APPS/releases/tag/pc-v0.1.0-beta) y ábrelo. No pide permiso de administrador ni necesita instalar nada más: ya trae mpv.
+1. Descarga `kumikiTV-…-Windows.exe` de la [versión para PC](https://github.com/jefth1/Kumiki_TV_APPS/releases/tag/pc-v1.0.0) y ábrelo. No pide permiso de administrador ni necesita instalar nada más: ya trae mpv.
 2. El instalador todavía no tiene firma digital, así que Windows puede mostrar «Windows protegió su PC». Elige **Más información** y luego **Ejecutar de todas formas**.
 3. Abre kumikiTV desde el escritorio o el menú Inicio y entra con tu cuenta.
 
@@ -52,7 +63,7 @@ Conecta tu cuenta desde **Mi cuenta** o importa la de Hypnotix. También acepta 
 
 ## Armar el instalador de Windows
 
-GitHub Actions lo arma en cada cambio de `pc/` ([`pc-windows.yml`](../.github/workflows/pc-windows.yml)) y lo prueba instalado en un Windows limpio, con un proveedor inventado: sesión, catálogo, película, pantalla completa y cambio de canal. El instalador queda en los artefactos de cada ejecución.
+GitHub Actions lo arma en cada cambio de `pc/` ([`pc-windows.yml`](../.github/workflows/pc-windows.yml)) y lo prueba instalado en un Windows limpio, con un proveedor inventado: sesión, catálogo, película, audio y subtítulos, pantalla completa, cambio de canal y actualización. El instalador queda en los artefactos de cada ejecución.
 
 A mano, en MSYS2 UCRT64 y con [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
@@ -61,7 +72,19 @@ pacman -S unzip mingw-w64-ucrt-x86_64-{gtk3,python-gobject,python-cairo,python-r
 instalador/construir.sh
 ```
 
-y después, en PowerShell, desde `instalador/`: `ISCC /DVersion="0.1.0 beta" /DArchivo="0.1.0-beta" /DNumero="0.1.0" kumikitv.iss`.
+y después, en PowerShell, desde `instalador/`: `ISCC /DVersion="1.0.0" /DArchivo="1.0.0" /DNumero="1.0.0" kumikitv.iss`.
+
+## Probar sin cuenta ni internet
+
+`pruebas/muestra.py` inventa un catálogo de 16 600 títulos con carátulas dibujadas ahí mismo. En Linux, sin abrir ventanas en el escritorio:
+
+```bash
+broadwayd :7 &
+export GDK_BACKEND=broadway BROADWAY_DISPLAY=:7
+python3 pruebas/capturas.py salida/ 1280x840                     # una captura de cada pantalla
+python3 pruebas/capturas.py salida/ 1280x840 "peliculas>pelicula" # un cambio, cuadro por cuadro
+python3 pruebas/prueba_teclado.py 1920x1080                       # todo con el teclado
+```
 
 ## Publicar una versión
 
@@ -76,12 +99,19 @@ El sistema visual está documentado en [`DESIGN.md`](DESIGN.md).
 
 | Archivo | Contenido |
 | --- | --- |
-| `reproductor.py` | Ventana principal, navegación, caché, hilos y arranque |
-| `vistas.py` | Inicio, catálogos, filtros y búsqueda |
-| `detalle.py` | Fichas de película/serie y lista de episodios |
+| `reproductor.py` | Ventana principal, sesión, navegación y arranque |
+| `armazon.py` | Barra, cabecera, bienvenida, cambios de pantalla y foco del teclado |
+| `escena.py` | La escena nocturna y la marca |
+| `movimiento.py` / `medidas.py` | Curvas y desplazamiento suave / escala de la interfaz |
+| `vistas.py` | Inicio, películas y series, y búsqueda |
+| `envivo.py` / `zapping.py` | Guía de TV en vivo / cambio de canal sobre el video |
+| `placa_osd.py` | Lo que se dibuja encima del video |
+| `detalle.py` | Fichas de película y serie, y sus capítulos |
+| `catalogo.py` | Catálogo en memoria y en disco |
+| `virtual.py` | Listas largas que reutilizan sus tarjetas |
 | `cuenta.py` | Acceso, sesión y estado de la cuenta |
 | `player.py` | Reproductor integrado y controles |
-| `componentes.py` | Componentes de interfaz reutilizables |
+| `componentes.py` / `iconos.py` | Piezas de interfaz reutilizables / íconos |
 | `interfaz.css` | Sistema de diseño y estilos |
 | `servicio.py` | Cliente Xtream, EPG y cuenta de Hypnotix |
 | `mpv.py` | Control de mpv por IPC JSON |
@@ -91,7 +121,7 @@ El sistema visual está documentado en [`DESIGN.md`](DESIGN.md).
 | `carteles.py` | Carátulas y fondos con caché |
 | `util.py` / `comun.py` | Utilidades y constantes compartidas |
 | `instalador/` | Receta del paquete y del instalador de Windows |
-| `pruebas/` | Proveedor inventado y recorrido de la app en Windows |
+| `pruebas/` | Catálogo de muestra, capturas, teclado, actualizador y recorrido en Windows |
 
 ## Privacidad
 

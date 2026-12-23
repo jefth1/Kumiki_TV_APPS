@@ -127,6 +127,22 @@ class Teclado(capturas.Recorrido):
         self.esperar(0.6)
         self.tecla("Down", *["Down"] * 4)
         self.a_la_vista("Tu cuenta")
+
+        v.go("Inicio")
+        self.esperar(0.6)
+        import servicio
+        servicio.Servicio.direccion = lambda *_: "/no/existe.mkv"
+        v._reproducir("movie", v.rows["movie"][3], volver=lambda: v.go("Inicio"))
+        self.esperar(2.5)
+        revisar(v._fin_panel.get_visible(), "una película que no abre lo explica: "
+                + v._fin_texto.get_text())
+        self.a_la_vista("Reproductor, no se pudo")
+        self.tecla("Right")
+        self.a_la_vista("Reproductor, flecha a la derecha")
+        self.tecla("Return")
+        self.esperar(0.8)
+        revisar(not v._en_reproductor and v.tab_actual == "Inicio", "Enter en «Volver» regresa")
+        self.a_la_vista("Inicio, después del reproductor")
         v.destroy()
 
 
