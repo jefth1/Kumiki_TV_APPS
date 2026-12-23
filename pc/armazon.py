@@ -300,16 +300,18 @@ class ArmazonMixin:
         barra.connect("draw", self._pintar_barra)
 
         self._marca = Marca()
-        self._marca.set_margin_end(e(20))
+        self._fijas = [(self._marca, "margin-end", 20)]     # ver _medir_fijas
         barra.pack_start(self._marca)
 
-        self._nav_box = Pestanas(gap=6)
+        self._nav_box = Pestanas()
+        self._fijas.append((self._nav_box, "spacing", 6))
         self._nav_box.set_valign(Gtk.Align.CENTER)
         for titulo, dibujo, tab in (("Inicio", "casa", "Inicio"), ("TV en vivo", "tv", "TV en vivo"),
                                     ("Películas y series", "cine", "cine")):
             b = clases(Gtk.Button(), "nav")
-            dentro = caja(False, 20)
-            meter(dentro, icono(dibujo, 22)).set_margin_start(e(13))
+            dentro = caja()
+            self._fijas += [(meter(dentro, icono(dibujo, 22)), "margin-start", 13),
+                            (dentro, "spacing", 20)]
             entera(etiqueta(dentro, titulo))
             b.add(dentro)
             b.connect("clicked", lambda _w, t=tab: self.go(self._cine_tab if t == "cine" else t))
@@ -342,7 +344,13 @@ class ArmazonMixin:
         self._header_fin = [self._btn_cuenta, self._btn_pantalla_menu, self.search]
         for pieza in self._header_fin:
             barra.pack_end(pieza)
+        self._medir_fijas()
         return barra
+
+    def _medir_fijas(self):
+        """La barra no se vuelve a armar: sus medidas se ponen al día cuando cambia la escala."""
+        for widget, propiedad, px in self._fijas:
+            widget.set_property(propiedad, e(px))
 
     def _construir_shell(self):
         raiz = caja(True, 0, "app-root")

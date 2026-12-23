@@ -169,6 +169,11 @@ def vistas(pedidos):
         with App(vista, lambda: "/player_api.php" in pedidos):
             time.sleep(1)
             foto(f"{numero}-{vista.replace(':', '-')}")
+    medidas = Path("fluidez.txt").resolve()
+    with App("fluidez", KUMIKITV_FLUIDEZ=str(medidas)):
+        revisar(esperar(medidas.exists, 20), "recorre las secciones midiendo la fluidez")
+    if medidas.exists():
+        print(medidas.read_text(encoding="utf-8"))
     revisar(sesion.borrar() and sesion.cargar() is None, "cerrar sesión borra la credencial")
 
 

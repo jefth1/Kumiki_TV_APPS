@@ -84,6 +84,7 @@ export GDK_BACKEND=broadway BROADWAY_DISPLAY=:7
 python3 pruebas/capturas.py salida/ 1280x840                     # una captura de cada pantalla
 python3 pruebas/capturas.py salida/ 1280x840 "peliculas>pelicula" # un cambio, cuadro por cuadro
 python3 pruebas/prueba_teclado.py 1920x1080                       # todo con el teclado
+python3 pruebas/prueba_arranque.py lento                          # catálogo lento, caído o sin internet
 ```
 
 ## Publicar una versión

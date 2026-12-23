@@ -10,7 +10,9 @@ if os.name == "posix" and os.getenv("DISPLAY"):
 import hashlib
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Thread
 
 import gi
@@ -193,6 +195,7 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
         poner_clase(self, "compacto", compacto)
         if factor != medidas.factor:
             medidas.poner(factor)
+            self._medir_fijas()
             self._aplicar_css(factor)
         self._rearmar()
         return False
@@ -277,9 +280,15 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
             if not guardada:
                 self._notificar("No se pudo guardar tu cuenta en esta computadora", "error")
 
+        def llego():
+            if ya and api is self.api:
+                self._refrescar_vista(suave=True)       # se abrió antes: ahora se llena
+            else:
+                abrir()
+
         # Con la copia del catálogo en disco se abre de una vez con todo; si hay que bajarlo,
         # no se hace esperar: Inicio se va llenando.
-        self._asegurar_catalogo(callback=lambda: self.tras_bienvenida(abrir))
+        self._asegurar_catalogo(callback=lambda: self.tras_bienvenida(llego))
         GLib.timeout_add(60000 if vista else 900, lambda: self.tras_bienvenida(abrir) and False)
         return False
 
@@ -320,10 +329,37 @@ class Ventana(ArmazonMixin, CatalogoMixin, EnVivoMixin, VistasMixin, DetalleMixi
         meter(raiz, panel, True, False)
         self.show_all()
 
+    def _medir_fluidez(self):
+        """Solo para desarrollo: anota en KUMIKITV_FLUIDEZ cuánto tarda cada cuadro al navegar."""
+        cuadros, medidas_, pasos = [], [], iter((
+            ("a TV en vivo", lambda: self.go("TV en vivo")), ("a Películas", lambda: self.go("Películas")),
+            ("abrir ficha", lambda: self.detail("movie", self.rows["movie"][0])),
+            ("cerrar ficha", self._cerrar_ficha), ("a Inicio", lambda: self.go("Inicio"))))
+
+        def siguiente(anterior=None):
+            if anterior and len(cuadros) > 2:
+                tiempos = sorted((b - a) * 1000 for a, b in zip(cuadros, cuadros[1:]))
+                medidas_.append(f"{anterior}: {len(tiempos)} cuadros, a la mitad "
+                                f"{tiempos[len(tiempos) // 2]:.0f} ms, el peor {tiempos[-1]:.0f} ms")
+            nombre, accion = next(pasos, (None, None))
+            if accion is None:
+                Path(os.environ["KUMIKITV_FLUIDEZ"]).write_text("\n".join(medidas_), encoding="utf-8")
+                return False
+            cuadros[:] = [time.monotonic()]
+            accion()
+            GLib.timeout_add(700, siguiente, nombre)
+            return False
+
+        self.add_tick_callback(lambda *_: cuadros.append(time.monotonic()) or True)
+        GLib.timeout_add(3000, siguiente)
+
     def _aplicar_vista_prueba(self, vista):
         """Solo para desarrollo y capturas: KUMIKITV_VIEW=live|movie|..."""
         try:
-            if vista in ("live", "movie", "series", "medias", "lista", "account"):
+            if vista == "fluidez":
+                self.go("Inicio")
+                self._medir_fluidez()
+            elif vista in ("live", "movie", "series", "medias", "lista", "account"):
                 self.go({"live": "TV en vivo", "movie": "Películas", "series": "Series",
                          "medias": "A medias", "lista": "Mi lista",
                          "account": "Mi cuenta"}[vista])

@@ -52,8 +52,12 @@ def _rect(x, y, w, h, color, alfa="00", borde=0, color_borde=FILETE, radio=0):
 
 
 def _texto(x, y, texto, tam, color=PAPEL, fuente=LETRA, negrita=False, ancla=7, borde=0):
-    return (f"{{\\an{ancla}\\pos({x:.0f},{y:.0f})\\bord{borde:.1f}\\3c{_c(FONDO)}\\shad0"
-            f"\\fn{fuente}\\fs{tam:.0f}\\b{1 if negrita else 0}\\1c{_c(color)}}}{texto}")
+    # La letra que trae la app es variable y mpv no le saca la negrita: se engruesa con su orilla.
+    orilla = FONDO
+    if negrita and not borde:
+        borde, orilla = tam * 0.017, color
+    return (f"{{\\an{ancla}\\pos({x:.0f},{y:.0f})\\bord{borde:.2f}\\3c{_c(orilla)}\\shad0"
+            f"\\fn{fuente}\\fs{tam:.0f}\\b0\\1c{_c(color)}}}{texto}")
 
 
 def _hora(ts):
