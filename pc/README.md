@@ -2,7 +2,7 @@
 
 Cliente de escritorio GTK 3 para proveedores IPTV (Xtream Codes), con reproductor integrado basado en mpv.
 
-**Estado: primera versión Beta (v0.1.0-beta)**. Probado en Linux (GTK 3.24, Python 3, X11/XWayland). Windows aún sin probar.
+**Estado: primera versión Beta (v0.1.0-beta)**. Funciona en Linux (GTK 3.24, X11/XWayland) y en Windows 10 y 11 de 64 bits, donde se instala con un solo archivo.
 
 ## Características
 
@@ -10,12 +10,20 @@ Cliente de escritorio GTK 3 para proveedores IPTV (Xtream Codes), con reproducto
 - Vistas de Inicio (destacados, continuar viendo), TV en vivo, Películas, Series y Mi cuenta.
 - Búsqueda en todo el catálogo (Ctrl K), filtros por categoría o Mi lista, orden y paginación.
 - Fichas de película y serie, con selector de temporada y episodios.
-- Reproductor integrado con mpv (X11), controles propios: pausa, seek, volumen, pistas de audio/subtítulos y pantalla completa.
+- Reproductor integrado con mpv, controles propios: pausa, seek, volumen, pistas de audio/subtítulos y pantalla completa.
 - Favoritos y progreso de reproducción guardados por cuenta en tu equipo.
 - Estado y vencimiento de la cuenta consultados al proveedor.
 - Caché de catálogo en disco y carátulas con descarga acotada.
 
-## Requisitos
+## Instalar en Windows
+
+1. Abre `kumikiTV-…-Windows.exe`. No pide permiso de administrador ni necesita instalar nada más: ya trae mpv.
+2. El instalador todavía no tiene firma digital, así que Windows puede mostrar «Windows protegió su PC». Elige **Más información** y luego **Ejecutar de todas formas**.
+3. Abre kumikiTV desde el escritorio o el menú Inicio y entra con tu cuenta.
+
+Para actualizar, abre el instalador nuevo: conserva la sesión, los favoritos y el progreso.
+
+## Requisitos para ejecutar el código
 
 - Python 3
 - PyGObject (GTK 3)
@@ -29,7 +37,7 @@ En Linux suele bastar:
 sudo apt install python3-gi gir1.2-gtk-3.0 python3-cairo python3-requests mpv
 ```
 
-En Windows: Python 3, PyGObject, GTK 3, pycairo y requests en el mismo entorno, y mpv disponible. `Abrir kumikiTV.cmd` reconoce MSYS2 UCRT64.
+En Windows se usa [MSYS2](https://www.msys2.org) UCRT64 con esos mismos paquetes y mpv en el `PATH`. `Abrir kumikiTV.cmd` lo reconoce.
 
 ## Uso
 
@@ -40,6 +48,19 @@ python3 reproductor.py --hypnotix
 ```
 
 Conecta tu cuenta desde **Mi cuenta** o importa la de Hypnotix. También acepta `--no-keyring` (o `KUMIKITV_NO_KEYRING=1`) para no guardar la sesión en el llavero.
+
+## Armar el instalador de Windows
+
+GitHub Actions lo arma en cada cambio de `pc/` ([`pc-windows.yml`](../.github/workflows/pc-windows.yml)) y lo prueba instalado en un Windows limpio, con un proveedor inventado: sesión, catálogo, película, pantalla completa y cambio de canal. El instalador queda en los artefactos de cada ejecución.
+
+A mano, en MSYS2 UCRT64 y con [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```bash
+pacman -S unzip mingw-w64-ucrt-x86_64-{gtk3,python-gobject,python-cairo,python-requests,adwaita-icon-theme,pyinstaller}
+instalador/construir.sh
+```
+
+y después, en PowerShell, desde `instalador/`: `ISCC /DVersion="0.1.0 beta" /DArchivo="0.1.0-beta" /DNumero="0.1.0" kumikitv.iss`.
 
 ## Estructura
 
@@ -56,10 +77,13 @@ El sistema visual está documentado en [`DESIGN.md`](DESIGN.md).
 | `interfaz.css` | Sistema de diseño y estilos |
 | `servicio.py` | Cliente Xtream, EPG y cuenta de Hypnotix |
 | `mpv.py` | Control de mpv por IPC JSON |
-| `sesion.py` | Llavero (libsecret) |
+| `sesion.py` | Sesión en el llavero (libsecret o credenciales de Windows) |
+| `sistema_windows.py` | Ventana del video, tubería de mpv y credenciales en Windows |
 | `carteles.py` | Carátulas y fondos con caché |
 | `util.py` / `comun.py` | Utilidades y constantes compartidas |
+| `instalador/` | Receta del paquete y del instalador de Windows |
+| `pruebas/` | Proveedor inventado y recorrido de la app en Windows |
 
 ## Privacidad
 
-kumikiTV no incluye ningún proveedor ni credenciales: se conecta únicamente a la cuenta que configures. Las claves se guardan en el llavero del sistema (o no se guardan con `--no-keyring`), y el progreso/favoritos en el directorio de datos del usuario, sin URLs de streaming ni credenciales.
+kumikiTV no incluye ningún proveedor ni credenciales: se conecta únicamente a la cuenta que configures. Las claves se guardan en el llavero del sistema; en Windows, en el Administrador de credenciales (o no se guardan con `--no-keyring`), y el progreso/favoritos en el directorio de datos del usuario, sin URLs de streaming ni credenciales.

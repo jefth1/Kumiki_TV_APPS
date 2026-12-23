@@ -1,7 +1,8 @@
 """Recorre la app ya instalada en Windows y guarda capturas de cada paso.
 
-Uso: recorrido_windows.py <kumikiTV.exe> <carpeta de videos> <carpeta de capturas>
-Espera cert.pem y llave.pem en la carpeta actual.
+Uso: recorrido_windows.py <kumikiTV.exe> <carpeta de videos> <carpeta de capturas> <parte>
+Partes: vistas, pelicula, canal. Cada una sirve sola, así que pueden ir a la vez en
+equipos distintos. Espera cert.pem y llave.pem en la carpeta actual.
 """
 import ctypes
 import json
@@ -64,6 +65,16 @@ def procesos_mpv():
     return lista.count('"mpv.exe"')
 
 
+def esperar(condicion, segundos=15):
+    """Espera a que algo ocurra, sin gastar el tiempo completo si ya pasó."""
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        if condicion():
+            return True
+        time.sleep(0.15)
+    return bool(condicion())
+
+
 def foto(nombre):
     imagen = ImageGrab.grab()
     imagen.save(SALIDA / f"{nombre}.png")
@@ -79,12 +90,15 @@ def centro(imagen, rect):
 
 
 class App:
-    def __init__(self, vista=None, espera=9):
+    def __init__(self, vista=None, lista=None):
         env = dict(os.environ, REQUESTS_CA_BUNDLE=str(Path("cert.pem").resolve()))
         if vista:
             env["KUMIKITV_VIEW"] = vista
         self.proc = subprocess.Popen([str(EXE)], env=env)
-        time.sleep(espera)
+        esperar(lambda: ventana_de(self.proc.pid)[0], 30)
+        if lista:
+            esperar(lista, 30)
+        time.sleep(2)  # lo que tarda en pintarse
         self.hwnd, self.rect = ventana_de(self.proc.pid)
         revisar(self.proc.poll() is None and self.hwnd is not None,
                 f"la app abre su ventana ({vista or 'inicio'}) {self.rect}")
@@ -103,8 +117,7 @@ class App:
         except subprocess.TimeoutExpired:
             self.proc.kill()
             revisar(False, "la app cierra")
-        time.sleep(1)
-        revisar(procesos_mpv() == 0, "no queda mpv abierto")
+        revisar(esperar(lambda: procesos_mpv() == 0, 4), "no queda mpv abierto")
 
     def actualizar(self):
         self.hwnd, self.rect = ventana_de(self.proc.pid)
@@ -121,80 +134,88 @@ def se_mueve(app, nombre):
             f"video en movimiento dentro de la app: {nombre} (cambio {cambio:.1f}, color {color:.0f})")
 
 
-def main():
-    pedidos = servidor_falso.iniciar(MEDIOS, "cert.pem", "llave.pem")
-
-    print("Primer arranque, sin cuenta", flush=True)
-    with App():
-        foto("1-acceso")
-
-    print("Sesión en el Administrador de credenciales", flush=True)
+def abrir_sesion():
     cuenta = (servidor_falso.BASE, servidor_falso.USUARIO, servidor_falso.CLAVE)
-    revisar(sesion.guardar(*cuenta), "guarda la sesión")
+    revisar(sesion.guardar(*cuenta), "guarda la sesión en el Administrador de credenciales")
     revisar(sesion.cargar() == dict(zip(("servidor", "usuario", "clave"), cuenta)),
             "recupera la misma sesión")
 
-    print("Inicio y catálogo", flush=True)
+
+def vistas(pedidos):
     with App():
+        foto("1-acceso")
+    abrir_sesion()
+    with App(lista=lambda: "/cartel.jpg" in pedidos):
         foto("2-inicio")
         revisar("/cartel.jpg" in pedidos, "entra sola con la sesión guardada y pide carátulas")
-    with App("live"):
-        foto("3-tv-en-vivo")
-    with App("movie"):
-        foto("4-peliculas")
-    with App("detail:movie:1"):
-        foto("5-ficha")
+    for numero, vista in enumerate(("live", "movie", "detail:movie:1"), 3):
+        with App(vista):
+            foto(f"{numero}-{vista.replace(':', '-')}")
+    revisar(sesion.borrar() and sesion.cargar() is None, "cerrar sesión borra la credencial")
 
-    print("Película (HEVC de 10 bits con E-AC-3)", flush=True)
-    with App("play:movie:1", 14) as app:
-        se_mueve(app, "6-pelicula")
+
+def pelicula(pedidos):
+    """HEVC de 10 bits con E-AC-3, en MKV."""
+    abrir_sesion()
+    with App("play:movie:1", lambda: any(p.startswith("/movie/") for p in pedidos)) as app:
+        se_mueve(app, "1-pelicula")
         revisar(procesos_mpv() == 1, "un solo mpv")
         x0, y0, x1, y1 = app.rect
-        user32.SetCursorPos((x0 + x1) // 2, (y0 + y1) // 2)
-        time.sleep(0.3)
-        user32.SetCursorPos((x0 + x1) // 2 + 40, (y0 + y1) // 2 + 20)
-        time.sleep(0.8)
-        foto("7-pelicula-controles")
+        time.sleep(3)  # los controles se ocultan a los 3 s
+        for paso in (0, 40):
+            user32.SetCursorPos((x0 + x1) // 2 + paso, (y0 + y1) // 2 + paso)
+            time.sleep(0.4)
+        foto("2-controles")
         tecla(0x20)  # espacio: pausa
-        time.sleep(1.5)
+        time.sleep(1.2)
         a = centro(ImageGrab.grab(), app.rect)
-        time.sleep(1)
+        time.sleep(0.8)
         b = centro(ImageGrab.grab(), app.rect)
         revisar(ImageChops.difference(a, b).getbbox() is None, "la barra espaciadora pausa")
         tecla(0x20)
         tecla(0x27)  # derecha: +10 s
-        tecla(0x46)  # F: pantalla completa
-        time.sleep(3)
-        app.actualizar()
         ancho, alto = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-        revisar(app.rect[2] - app.rect[0] >= ancho and app.rect[3] - app.rect[1] >= alto,
-                f"pantalla completa {app.rect} de {ancho}x{alto}")
-        se_mueve(app, "8-pelicula-completa")
+
+        def completa():
+            app.actualizar()
+            r = app.rect
+            return r and r[2] - r[0] >= ancho and r[3] - r[1] >= alto
+
+        tecla(0x46)  # F: pantalla completa
+        revisar(esperar(completa, 6), f"pantalla completa {app.rect} de {ancho}x{alto}")
+        time.sleep(1)
+        se_mueve(app, "3-completa")
         tecla(0x1B)  # Esc: sale de pantalla completa
-        time.sleep(2)
-        app.actualizar()
-        se_mueve(app, "9-pelicula-ventana")
+        revisar(esperar(lambda: not completa(), 6), "Esc sale de pantalla completa")
+        time.sleep(1)
+        se_mueve(app, "4-ventana")
         tecla(0x1B)  # Esc: sale del reproductor
-        time.sleep(3)
-        foto("10-regreso")
-        revisar(procesos_mpv() == 0, "salir del reproductor cierra mpv")
+        revisar(esperar(lambda: procesos_mpv() == 0, 6), "salir del reproductor cierra mpv")
+        time.sleep(1)
+        foto("5-regreso")
     estados = [json.loads(p.read_text(encoding="utf-8")) for p in DATOS.glob("*.json")]
     revisar(any("movie:1" in e.get("progreso", {}) for e in estados), "guarda el progreso")
 
-    print("Canal en vivo (H.264 con MP2) y zapping", flush=True)
-    with App("play:live:101", 11) as app:
-        se_mueve(app, "11-canal")
+
+def canal(pedidos):
+    """Canal en vivo (H.264 con MP2) y zapping."""
+    abrir_sesion()
+    with App("play:live:101", lambda: any(p.startswith("/live/") for p in pedidos)) as app:
+        se_mueve(app, "1-canal")
         pedidos.clear()
         tecla(0x28)  # abajo: siguiente canal
-        time.sleep(4)
-        foto("12-zapping")
-        revisar(any(p.startswith("/live/") and not p.endswith("/101.ts") for p in pedidos),
-                "↓ cambia de canal")
-        tecla(0x0D)  # Enter: lista de canales
+        revisar(esperar(lambda: any(p.startswith("/live/") and not p.endswith("/101.ts")
+                                    for p in pedidos), 8), "la flecha abajo cambia de canal")
         time.sleep(1.5)
-        foto("13-lista-de-canales")
+        foto("2-zapping")
+        tecla(0x0D)  # Enter: lista de canales
+        time.sleep(1.2)
+        foto("3-lista-de-canales")
 
-    revisar(sesion.borrar() and sesion.cargar() is None, "cerrar sesión borra la credencial")
+
+def main():
+    parte = {"vistas": vistas, "pelicula": pelicula, "canal": canal}[sys.argv[4]]
+    parte(servidor_falso.iniciar(MEDIOS, "cert.pem", "llave.pem"))
     print(f"\n{len(fallos)} fallas" if fallos else "\nTodo bien")
     return 1 if fallos else 0
 

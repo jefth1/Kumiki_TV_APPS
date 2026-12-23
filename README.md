@@ -5,7 +5,7 @@ Las aplicaciones de kumikiTV para ver TV en vivo, películas y series con tu cue
 | Dónde se ve | Carpeta | Estado |
 | --- | --- | --- |
 | Celular Android | [`movil/`](movil/) | **1.1.0** · [Descargar](https://github.com/jefth1/Kumiki_TV_APPS/releases/latest) |
-| PC | [`pc/`](pc/) | 0.1.0 beta. Probada en Linux; en Windows falta probarla |
+| PC con Windows o Linux | [`pc/`](pc/) | 0.1.0 beta. [Cómo instalarla](pc/README.md) |
 | Tele o caja con Android TV | [`movil/`](movil/) | En pruebas: es la misma app, falta probarla en teles reales |
 | Smart TV Samsung y LG | [`smart-tv/`](smart-tv/) | Por hacer |
 
@@ -38,6 +38,7 @@ Cada carpeta es un proyecto independiente y explica en su `README.md` cómo comp
 
 ## Componentes de terceros
 
+- [mpv](https://mpv.io), con licencia GPL, y GTK 3 con sus bibliotecas (instalador de Windows). Detalle en [`pc/instalador/licencias/`](pc/instalador/licencias/).
 - [FFmpeg](https://ffmpeg.org), solo audio, con licencia LGPL 2.1 (app móvil). Cómo recompilarlo o reemplazarlo: [`movil/ffmpeg/LEEME.md`](movil/ffmpeg/LEEME.md).
 - [AndroidX Media3](https://github.com/androidx/media), con licencia Apache 2.0 (app móvil).
 - Tipografías Geist y Geist Mono, con licencia SIL Open Font License.

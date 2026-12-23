@@ -5,5 +5,5 @@ TV en vivo: arriba están Mis canales (tus favoritos y los últimos que viste) y
 Viendo un canal: ↑ ↓ cambian de canal, Enter abre la lista de canales, Retroceso regresa al canal anterior, + − o la rueda del ratón cambian el volumen y Esc vuelve a la guía.
 En Películas y Series puedes filtrar por categoría o Mi lista y ordenar los resultados. Abre una serie para elegir temporada y episodio.
 Mi cuenta consulta el estado y el vencimiento al proveedor. Los favoritos y el progreso registrado se guardan por cuenta en este equipo.
-El video usa mpv integrado en Linux con X11/XWayland. En otros entornos se abre la ventana de mpv.
-Windows requiere Python 3, PyGObject, GTK 3, pycairo y requests en el mismo entorno, y mpv disponible. Abrir kumikiTV.cmd reconoce MSYS2 UCRT64. Pendiente de prueba en Windows.
+El video usa mpv integrado, en Windows y en Linux con X11/XWayland.
+En Windows usa el instalador: ya trae todo lo necesario.
