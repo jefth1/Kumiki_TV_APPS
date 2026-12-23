@@ -12,6 +12,9 @@ TABS = {
     "Series": ("series", "get_series", "get_series_categories"),
 }
 VERSION = "0.1.0 beta"
+# Sube de uno en uno con cada versión publicada: así sabe la app si hay otra más nueva.
+CODIGO = 1
+VERSIONES = "https://raw.githubusercontent.com/jefth1/Kumiki_TV_APPS/main/pc/version.json"
 CACHE_TTL = 6 * 3600
 PAGINA = 30
 

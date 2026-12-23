@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 PUERTO = 8443
 BASE = f"https://localhost:{PUERTO}"
 USUARIO, CLAVE = "prueba", "clave-ñ-1"
+archivos = {}  # ruta → función que devuelve su contenido
 
 
 def _catalogo():
@@ -63,14 +64,16 @@ def iniciar(medios, cert, llave):
 
         def do_GET(self):
             url = urlsplit(self.path)
-            pedidos.append(url.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            pedidos.append(q.get("action") or url.path)
             try:
                 if url.path == "/player_api.php":
-                    q = {k: v[0] for k, v in parse_qs(url.query).items()}
                     if (q.get("username"), q.get("password")) != (USUARIO, CLAVE):
                         return self._enviar(b"{}", "application/json", 401)
                     datos = _catalogo().get(q.get("action"), [])
                     return self._enviar(json.dumps(datos).encode(), "application/json")
+                if url.path in archivos:
+                    return self._enviar(archivos[url.path](), "application/octet-stream")
                 if url.path == "/cartel.jpg":
                     return self._enviar((medios / "cartel.jpg").read_bytes(), "image/jpeg")
                 if url.path.startswith("/movie/"):

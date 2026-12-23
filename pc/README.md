@@ -2,7 +2,7 @@
 
 Cliente de escritorio GTK 3 para proveedores IPTV (Xtream Codes), con reproductor integrado basado en mpv.
 
-**Estado: primera versión Beta (v0.1.0-beta)**. Funciona en Linux (GTK 3.24, X11/XWayland) y en Windows 10 y 11 de 64 bits, donde se instala con un solo archivo.
+**Estado: primera versión Beta (v0.1.0-beta)**. Para Windows 10 y 11 de 64 bits hay un instalador; se prueba en cada cambio en Windows Server 2025. En Linux usa GTK 3.24 y X11/XWayland.
 
 ## Características
 
@@ -13,15 +13,16 @@ Cliente de escritorio GTK 3 para proveedores IPTV (Xtream Codes), con reproducto
 - Reproductor integrado con mpv, controles propios: pausa, seek, volumen, pistas de audio/subtítulos y pantalla completa.
 - Favoritos y progreso de reproducción guardados por cuenta en tu equipo.
 - Estado y vencimiento de la cuenta consultados al proveedor.
+- Aviso de versión nueva; en Windows se descarga y se instala desde la app.
 - Caché de catálogo en disco y carátulas con descarga acotada.
 
 ## Instalar en Windows
 
-1. Abre `kumikiTV-…-Windows.exe`. No pide permiso de administrador ni necesita instalar nada más: ya trae mpv.
+1. Descarga `kumikiTV-…-Windows.exe` de la [versión para PC](https://github.com/jefth1/Kumiki_TV_APPS/releases/tag/pc-v0.1.0-beta) y ábrelo. No pide permiso de administrador ni necesita instalar nada más: ya trae mpv.
 2. El instalador todavía no tiene firma digital, así que Windows puede mostrar «Windows protegió su PC». Elige **Más información** y luego **Ejecutar de todas formas**.
 3. Abre kumikiTV desde el escritorio o el menú Inicio y entra con tu cuenta.
 
-Para actualizar, abre el instalador nuevo: conserva la sesión, los favoritos y el progreso.
+Cuando haya una versión nueva, la app te avisa: pulsa **Actualizar** y se cierra, se instala y se abre sola, sin perder la sesión, los favoritos ni el progreso. También puedes buscarla en **Mi cuenta**.
 
 ## Requisitos para ejecutar el código
 
@@ -62,6 +63,13 @@ instalador/construir.sh
 
 y después, en PowerShell, desde `instalador/`: `ISCC /DVersion="0.1.0 beta" /DArchivo="0.1.0-beta" /DNumero="0.1.0" kumikitv.iss`.
 
+## Publicar una versión
+
+1. Sube `VERSION` y `CODIGO` en `comun.py`, súbelo a `main` y espera a que pasen las pruebas.
+2. Descarga el instalador de esa ejecución y publícalo **sin marcarlo como la última versión**, porque ese enlace es el de la app del celular:
+   `gh release create pc-vX.Y.Z kumikiTV-X.Y.Z-Windows.exe --latest=false`
+3. Cuando quieras que les llegue a los clientes: `./version.sh kumikiTV-X.Y.Z-Windows.exe "Qué cambió"` y sube `version.json` a `main`. Las apps instaladas lo consultan al abrirse y cada 3 horas.
+
 ## Estructura
 
 El sistema visual está documentado en [`DESIGN.md`](DESIGN.md).
@@ -78,6 +86,7 @@ El sistema visual está documentado en [`DESIGN.md`](DESIGN.md).
 | `servicio.py` | Cliente Xtream, EPG y cuenta de Hypnotix |
 | `mpv.py` | Control de mpv por IPC JSON |
 | `sesion.py` | Sesión en el llavero (libsecret o credenciales de Windows) |
+| `actualizador.py` | Aviso, descarga comprobada e instalación de versiones nuevas |
 | `sistema_windows.py` | Ventana del video, tubería de mpv y credenciales en Windows |
 | `carteles.py` | Carátulas y fondos con caché |
 | `util.py` / `comun.py` | Utilidades y constantes compartidas |

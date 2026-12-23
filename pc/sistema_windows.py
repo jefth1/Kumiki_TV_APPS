@@ -41,12 +41,6 @@ class Tuberia:
         self._mango = _winapi.CreateFile(ruta, GENERICO_LEER_ESCRIBIR, 0, _winapi.NULL,
                                          _winapi.OPEN_EXISTING, SOLAPADO, _winapi.NULL)
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.close()
-
     def close(self):
         if self._mango is not None:
             _winapi.CloseHandle(self._mango)

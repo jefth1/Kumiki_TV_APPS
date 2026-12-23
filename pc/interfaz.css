@@ -67,7 +67,7 @@ label {
 
 headerbar.app-header {
   background-image: none;
-  background-color: rgba(20, 21, 23, 0.969);
+  background-color: @bg;
   border: none;
   border-bottom: 1px solid #27282b;
   box-shadow: none;
@@ -746,6 +746,12 @@ progressbar progress {
 
 .player-center image {
   color: #efeeea;
+}
+
+.aviso-version {
+  background-color: @raised;
+  border-bottom: 1px solid @border;
+  padding: 10px 32px;
 }
 
 .next-up {

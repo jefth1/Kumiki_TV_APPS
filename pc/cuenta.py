@@ -233,6 +233,8 @@ class CuentaMixin:
         etiqueta(acerca, APP, "section-sm")
         etiqueta(acerca, f"Versión {VERSION}", "dim")
         meter(acerca, caja(False, 0), True)
+        boton(acerca, "Buscar actualizaciones", lambda: self._buscar_version(a_mano=True),
+              "ghost", icono_nombre="view-refresh-symbolic")
         boton(acerca, "Atajos de teclado", self._mostrar_atajos, "ghost",
               icono_nombre="input-keyboard-symbolic", tooltip="También con la tecla ?")
         meter(pagina, acerca)

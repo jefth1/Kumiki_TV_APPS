@@ -1,10 +1,11 @@
 """Recorre la app ya instalada en Windows y guarda capturas de cada paso.
 
 Uso: recorrido_windows.py <kumikiTV.exe> <carpeta de videos> <carpeta de capturas> <parte>
-Partes: vistas, pelicula, canal. Cada una sirve sola, así que pueden ir a la vez en
+Partes: vistas, pelicula, canal, actualizar. Cada una sirve sola, así que pueden ir a la vez en
 equipos distintos. Espera cert.pem y llave.pem en la carpeta actual.
 """
 import ctypes
+import hashlib
 import json
 import os
 import subprocess
@@ -22,6 +23,7 @@ import sesion  # noqa: E402
 
 EXE, MEDIOS, SALIDA = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 SALIDA.mkdir(exist_ok=True)
+sys.stdout.reconfigure(encoding="utf-8")
 DATOS = Path(os.environ["LOCALAPPDATA"]) / "kumikitv"
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
@@ -81,17 +83,18 @@ def foto(nombre):
     return imagen
 
 
-def centro(imagen, rect):
-    """El tercio central de la ventana, donde va el video."""
+def centro(imagen, rect, margen=3):
+    """La ventana sin sus orillas (un tercio por lado): ahí solo hay video."""
     x0, y0, x1, y1 = rect
     ancho, alto = x1 - x0, y1 - y0
-    return imagen.convert("RGB").crop((x0 + ancho // 3, y0 + alto // 3,
-                                       x1 - ancho // 3, y1 - alto // 3))
+    return imagen.convert("RGB").crop((x0 + ancho // margen, y0 + alto // margen,
+                                       x1 - ancho // margen, y1 - alto // margen))
 
 
 class App:
-    def __init__(self, vista=None, lista=None):
+    def __init__(self, vista=None, lista=None, **entorno):
         env = dict(os.environ, REQUESTS_CA_BUNDLE=str(Path("cert.pem").resolve()))
+        env.update(entorno)
         if vista:
             env["KUMIKITV_VIEW"] = vista
         self.proc = subprocess.Popen([str(EXE)], env=env)
@@ -148,8 +151,10 @@ def vistas(pedidos):
     with App(lista=lambda: "/cartel.jpg" in pedidos):
         foto("2-inicio")
         revisar("/cartel.jpg" in pedidos, "entra sola con la sesión guardada y pide carátulas")
-    for numero, vista in enumerate(("live", "movie", "detail:movie:1"), 3):
-        with App(vista):
+    for numero, vista in enumerate(("live", "movie", "detail:movie:1", "account"), 3):
+        pedidos.clear()
+        with App(vista, lambda: "/player_api.php" in pedidos):
+            time.sleep(1)
             foto(f"{numero}-{vista.replace(':', '-')}")
     revisar(sesion.borrar() and sesion.cargar() is None, "cerrar sesión borra la credencial")
 
@@ -207,14 +212,93 @@ def canal(pedidos):
         revisar(esperar(lambda: any(p.startswith("/live/") and not p.endswith("/101.ts")
                                     for p in pedidos), 8), "la flecha abajo cambia de canal")
         time.sleep(1.5)
-        foto("2-zapping")
+        placa = foto("2-zapping")
+        time.sleep(6)  # la placa se quita sola; el canal 2 es una imagen fija
+        limpio = foto("3-sin-placa")
         tecla(0x0D)  # Enter: lista de canales
         time.sleep(1.2)
-        foto("3-lista-de-canales")
+        lista = foto("4-lista-de-canales")
+        for nombre, imagen in (("la placa del canal", placa), ("la lista de canales", lista)):
+            zona = ImageChops.difference(centro(imagen, app.rect, 8),
+                                         centro(limpio, app.rect, 8)).getbbox()
+            revisar(zona is not None and zona[2] - zona[0] > 200,
+                    f"se ve {nombre} sobre el video {zona}")
+
+
+def boton_claro(app):
+    """Centro del botón principal: la franja más larga de su color, arriba a la derecha."""
+    x0, y0, x1, _ = app.rect
+    imagen = ImageGrab.grab().convert("RGB").crop((x0, y0, x1, y0 + 220))
+    mejor = (0, 0, 0)
+    for y in range(0, imagen.height, 3):
+        racha = 0
+        for x in range(imagen.width):
+            if all(abs(a - b) < 6 for a, b in zip(imagen.getpixel((x, y)), (0xEF, 0xEE, 0xEA))):
+                racha += 1
+                if racha > mejor[0]:
+                    mejor = (racha, x0 + x - racha // 2, y0 + y)
+            else:
+                racha = 0
+    return mejor[1:] if mejor[0] >= 40 else None
+
+
+def actualizar(pedidos):
+    """Aviso de versión nueva: GitHub de verdad y luego una actualización completa."""
+    carpeta = DATOS / "actualizacion"
+    # El aviso del celular sirve para comprobar certificados, descarga y SHA-256
+    # reales de GitHub: su archivo se baja, pero nunca se abre.
+    real = ("https://raw.githubusercontent.com/jefth1/Kumiki_TV_APPS/main/movil/version.json")
+    env = {"KUMIKITV_VERSIONES": real, "REQUESTS_CA_BUNDLE": ""}
+    with App(lista=lambda: list(carpeta.glob("*.exe")), **env):
+        foto("1-aviso-github")
+        revisar(bool(list(carpeta.glob("*.exe"))), "consulta GitHub, descarga y comprueba el archivo")
+
+    # Se «actualiza» con este mismo instalador, anunciado como versión 999.
+    instalador = next(MEDIOS.parent.glob("kumikiTV-Windows/*.exe"))
+    datos = instalador.read_bytes()
+    aviso = {"codigo": 999, "nombre": "9.9.9", "novedades": ["Versión de prueba."],
+             "archivo": servidor_falso.BASE + "/instalador.exe", "tamano": len(datos),
+             "sha256": "0" * 64}
+    servidor_falso.archivos["/version.json"] = lambda: json.dumps(aviso).encode()
+    servidor_falso.archivos["/instalador.exe"] = lambda: datos
+    env = {"KUMIKITV_VERSIONES": servidor_falso.BASE + "/version.json"}
+    with App(lista=lambda: "/instalador.exe" in pedidos, **env):
+        time.sleep(2)
+        foto("2-descarga-alterada")
+        revisar("/instalador.exe" in pedidos and not list(carpeta.glob("*")),
+                "rechaza una descarga que no coincide con lo publicado")
+
+    aviso["sha256"] = hashlib.sha256(datos).hexdigest()
+    marca = EXE.parent / "_internal" / "marca-version-vieja.txt"
+    marca.write_text("la actualización debe quitar este archivo")
+    app = App(lista=lambda: list(carpeta.glob("*.exe")), **env)
+    foto("3-aviso")
+    punto = boton_claro(app)
+    revisar(punto is not None, "se ve el botón «Actualizar»")
+    if punto:
+        user32.SetCursorPos(*punto)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        user32.mouse_event(4, 0, 0, 0, 0)
+    revisar(esperar(lambda: app.proc.poll() is not None, 10), "la app se cierra para actualizarse")
+
+    def abiertas():
+        lista = subprocess.run(["tasklist", "/fi", "imagename eq kumikiTV.exe", "/fo", "csv", "/nh"],
+                               capture_output=True, text=True).stdout
+        return [int(f.split('","')[1]) for f in lista.splitlines() if f.startswith('"kumikiTV.exe"')]
+
+    revisar(esperar(lambda: abiertas() and ventana_de(abiertas()[0])[0], 60),
+            "se vuelve a abrir sola")
+    revisar(not marca.exists(), "los archivos de la versión anterior se reemplazaron")
+    time.sleep(2)
+    foto("4-actualizada")
+    for pid in abiertas():
+        subprocess.run(["taskkill", "/f", "/pid", str(pid)], capture_output=True)
 
 
 def main():
-    parte = {"vistas": vistas, "pelicula": pelicula, "canal": canal}[sys.argv[4]]
+    parte = {"vistas": vistas, "pelicula": pelicula, "canal": canal,
+             "actualizar": actualizar}[sys.argv[4]]
+    print(f"Pantalla de {user32.GetSystemMetrics(0)}x{user32.GetSystemMetrics(1)}", flush=True)
     parte(servidor_falso.iniciar(MEDIOS, "cert.pem", "llave.pem"))
     print(f"\n{len(fallos)} fallas" if fallos else "\nTodo bien")
     return 1 if fallos else 0

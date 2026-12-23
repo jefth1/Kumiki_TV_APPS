@@ -44,3 +44,11 @@ Name: "{autodesktop}\kumikiTV"; Filename: "{app}\kumikiTV.exe"; Tasks: escritori
 
 [Run]
 Filename: "{app}\kumikiTV.exe"; Description: "{cm:LaunchProgram,kumikiTV}"; Flags: nowait postinstall skipifsilent
+; Al actualizar desde la app, se vuelve a abrir sola.
+Filename: "{app}\kumikiTV.exe"; Flags: nowait; Check: Reabrir
+
+[Code]
+function Reabrir: Boolean;
+begin
+  Result := ExpandConstant('{param:reabrir|0}') = '1';
+end;

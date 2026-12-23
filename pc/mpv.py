@@ -39,6 +39,8 @@ class MpvPlayer:
         self.socket_path = None
         self.embedded = wid is not None
         self._lock = threading.Lock()
+        self._conexion = None
+        self._lector = None
         self._request_id = 0
 
     @property
@@ -124,17 +126,32 @@ class MpvPlayer:
         return self.socket_path.exists()
 
     def _conectar(self):
+        """Una sola conexión mientras vive mpv: al cerrarla, mpv borra lo que se
+        dibujó por ella (la placa del canal y la lista de canales)."""
+        if self._conexion is not None:
+            return self._conexion
         if not self._canal_listo():
             return None
         try:
             if WINDOWS:
-                return sistema_windows.Tuberia(self.socket_path)
-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sock.settimeout(0.45)
-            sock.connect(str(self.socket_path))
+                sock = sistema_windows.Tuberia(self.socket_path)
+            else:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                sock.settimeout(0.45)
+                sock.connect(str(self.socket_path))
+            self._conexion, self._lector = sock, sock.makefile("rb")
+            # Los eventos no se usan y se acumularían sin que nadie los lea.
+            sock.sendall(b'{"command": ["disable_event", "all"]}\n')
             return sock
         except OSError:
+            self._desconectar()
             return None
+
+    def _desconectar(self):
+        if self._conexion is not None:
+            self._lector.close()
+            self._conexion.close()
+        self._conexion = self._lector = None
 
     def batch(self, comandos):
         """Ejecuta varios comandos en una sola conexión y devuelve sus datos en orden."""
@@ -146,32 +163,32 @@ class MpvPlayer:
                 return [None] * len(comandos)
             respuestas = {}
             try:
-                with sock:
-                    for comando in comandos:
-                        self._request_id += 1
-                        rid = self._request_id
-                        carga = {"command": (comando if isinstance(comando, dict)
-                                             else list(comando)), "request_id": rid}
-                        sock.sendall((json.dumps(carga) + "\n").encode("utf-8"))
-                        respuestas[rid] = None
-                    pendientes = set(respuestas)
-                    lector = sock.makefile("rb")
-                    while pendientes:
-                        linea = lector.readline()
-                        if not linea:
-                            break
-                        try:
-                            mensaje = json.loads(linea)
-                        except ValueError:
-                            continue
-                        rid = mensaje.get("request_id")
-                        if rid in pendientes:
-                            pendientes.discard(rid)
-                            respuestas[rid] = (mensaje.get("data")
-                                               if mensaje.get("error") == "success"
-                                               else None)
+                for comando in comandos:
+                    self._request_id += 1
+                    rid = self._request_id
+                    carga = {"command": (comando if isinstance(comando, dict)
+                                         else list(comando)), "request_id": rid}
+                    sock.sendall((json.dumps(carga) + "\n").encode("utf-8"))
+                    respuestas[rid] = None
+                pendientes = set(respuestas)
+                while pendientes:
+                    linea = self._lector.readline()
+                    if not linea:
+                        self._desconectar()
+                        break
+                    try:
+                        mensaje = json.loads(linea)
+                    except ValueError:
+                        continue
+                    rid = mensaje.get("request_id")
+                    if rid in pendientes:
+                        pendientes.discard(rid)
+                        respuestas[rid] = (mensaje.get("data")
+                                           if mensaje.get("error") == "success"
+                                           else None)
             except (OSError, ValueError):
-                pass
+                # Una respuesta a medias desordenaría las siguientes.
+                self._desconectar()
             return [respuestas.get(rid) for rid in list(respuestas)]
 
     def command(self, *args):
@@ -261,11 +278,10 @@ class MpvPlayer:
                         self._request_id += 1
                         sock = self._conectar()
                         if sock:
-                            with sock:
-                                sock.sendall((json.dumps({
-                                    "command": ["quit"],
-                                    "request_id": self._request_id,
-                                }) + "\n").encode("utf-8"))
+                            sock.sendall((json.dumps({
+                                "command": ["quit"],
+                                "request_id": self._request_id,
+                            }) + "\n").encode("utf-8"))
                     except OSError:
                         pass
                     try:
@@ -279,6 +295,7 @@ class MpvPlayer:
                             proc.wait()
             except OSError:
                 pass
+        self._desconectar()
         if self.temp:
             shutil.rmtree(self.temp, ignore_errors=True)
         self.temp = None

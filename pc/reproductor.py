@@ -31,14 +31,22 @@ import fuentes
 from detalle import DetalleMixin
 from cuenta import CuentaMixin
 from player import PlayerMixin
+from actualizador import ActualizadorMixin
 
 
-class Ventana(EnVivoMixin, VistasMixin, DetalleMixin, CuentaMixin, PlayerMixin, Gtk.Window):
+class Ventana(EnVivoMixin, VistasMixin, DetalleMixin, CuentaMixin, PlayerMixin,
+              ActualizadorMixin, Gtk.Window):
     def __init__(self, auto_hypnotix=False):
         super().__init__(title=APP)
         self.set_default_size(1280, 840)
         self.set_size_request(1024, 640)
         self.set_position(Gtk.WindowPosition.CENTER)
+        if os.name == "nt":
+            # En una laptop de 1366×768 la ventana no cabe entera: se maximiza.
+            pantalla = Gdk.Display.get_default()
+            area = (pantalla.get_primary_monitor() or pantalla.get_monitor(0)).get_workarea()
+            if area.width < 1320 or area.height < 880:
+                self.maximize()
         try:
             import sello
             self.set_icon_list([sello.icono(t) for t in (16, 32, 48, 64, 128, 256)])
@@ -275,6 +283,7 @@ class Ventana(EnVivoMixin, VistasMixin, DetalleMixin, CuentaMixin, PlayerMixin, 
         self._header_fs.get_style_context().add_class("app-header")
         self._header_fs.set_no_show_all(True)
         raiz.pack_start(self._header_fs, False, False, 0)
+        meter(raiz, self._construir_aviso())
         self.overlay = Gtk.Overlay()
         self.content = caja(True, 0)
         self.overlay.add(self.content)
@@ -295,6 +304,7 @@ class Ventana(EnVivoMixin, VistasMixin, DetalleMixin, CuentaMixin, PlayerMixin, 
         self.overlay.set_overlay_pass_through(alineacion, True)
 
     def _arrancar(self, auto_hypnotix):
+        self._vigilar_versiones()
         if auto_hypnotix:
             self._auto_hypnotix()
         else:
@@ -859,6 +869,7 @@ class Ventana(EnVivoMixin, VistasMixin, DetalleMixin, CuentaMixin, PlayerMixin, 
                 hijo.set_pixel_size(16)
         self._btn_pantalla_menu.set_tooltip_text(
             "Salir de pantalla completa (F11)" if interna else "Pantalla completa (F11)")
+        self._mostrar_aviso()
 
     def _notificar(self, texto, tipo="info"):
         if self._toast_timer:
